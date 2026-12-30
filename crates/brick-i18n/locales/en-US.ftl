@@ -1646,6 +1646,19 @@ moco-recorded-range = Frames { $first }–{ $last } recorded
 moco-preview-hint = Wait for the rig to settle at each frame, record live view, then play at the project frame rate.
 moco-preview-stop = Stop Preview
 moco-preview-stop-hint = Stop the preview and keep the frames recorded so far
+moco-coverage = Preview
+moco-coverage-count = { $current } of { $of }
+moco-coverage-current = Frame { $frame }: preview up to date
+moco-coverage-stale = Frame { $frame }: preview out of date. The move changed here since it was recorded.
+moco-coverage-missing = Frame { $frame }: no preview recorded
+moco-update = Update
+moco-update-preview = Update Preview
+moco-update-hint = { $count ->
+    [one] Move the rig to the frame whose preview is missing or out of date and record it.
+   *[other] Move the rig to the { $count } frames whose preview is missing or out of date and record them. The rest are kept.
+}
+moco-update-recording = A preview is being recorded
+moco-update-current = Every frame's preview is up to date
 moco-rig-disabled = Set a key on an axis with a connected motor or a camera with digital focus control.
 moco-controllers-none = Set Up Controllers
 moco-controllers-count = { $count ->

@@ -79,21 +79,12 @@ impl MocoTab {
         });
     }
 
-    /// The frames the preview took, from the first and up to the last, once
-    /// it is done and has some (MC6).
-    fn recorded(&self) -> Option<(usize, usize)> {
-        self.preview
-            .as_ref()
-            .filter(|preview| !preview.taking() && preview.at() > preview.from)
-            .map(|preview| (preview.from, preview.at()))
-    }
-
     /// Plays the frames the preview took over and over, or stops (MC6).
     fn loop_button(&mut self, ui: &mut egui::Ui) {
-        let (Some((from, end)), Some(preview)) = (self.recorded(), &mut self.preview) else {
+        let Some(range) = self.recorded() else {
             return;
         };
-        let looping = preview.replay.is_some() && preview.replay == self.timeline.playing;
+        let looping = self.looping().is_some();
         let (icon, label, hint) = if looping {
             (Icon::Stop, t!("moco-loop-stop"), t!("moco-loop-stop-hint"))
         } else {
@@ -111,10 +102,10 @@ impl MocoTab {
             if looping {
                 self.timeline.playing = None;
             } else {
-                self.timeline.play_from(from, end);
+                self.timeline.play_from(range.start, range.end);
                 self.timeline.reveal = true;
             }
-            preview.replay = self.timeline.playing;
+            self.preview.replay = self.timeline.playing;
             ui.ctx().request_repaint();
         }
     }
@@ -127,17 +118,10 @@ impl MocoTab {
         let ctx = ui.ctx().clone();
         let live = cameras.live_texture(&ctx).cloned();
         let playhead = self.timeline.playhead;
-        let taking = self
-            .preview
-            .as_ref()
-            .is_some_and(super::preview::Preview::taking);
-        let previewed = if taking {
+        let previewed = if self.previewing() {
             None
         } else {
-            self.preview
-                .as_mut()
-                .and_then(|preview| preview.texture(&ctx, playhead))
-                .cloned()
+            self.preview.texture(&ctx, playhead).cloned()
         };
         let shown = previewed.as_ref().or(live.as_ref());
         let aspect = shown.map_or(3.0 / 2.0, eframe::egui::TextureHandle::aspect_ratio);
@@ -165,8 +149,9 @@ impl MocoTab {
                     .add(button)
                     .on_hover_text(t!("moco-monitor-hint"))
                     .clicked();
-                if let Some((from, end)) = self.recorded() {
-                    let range = dim(t!("moco-recorded-range", first = from + 1, last = end));
+                if let Some(range) = self.recorded() {
+                    let (first, last) = (range.start + 1, range.end);
+                    let range = dim(t!("moco-recorded-range", first = first, last = last));
                     ui.add(egui::Label::new(range.size(12.0)).truncate());
                 }
             });
@@ -218,7 +203,7 @@ impl MocoTab {
         points: &Points,
         rig: &mut Rig,
     ) -> bool {
-        let taking = self.preview.as_ref().filter(|preview| preview.taking());
+        let taking = self.preview.at();
         // A single step is over in a blink, so what shows only while the rig
         // moves fades in rather than flashing with every step.
         let shown = ui.ctx().animate_bool_with_time(
@@ -231,16 +216,16 @@ impl MocoTab {
         let mut progress = None;
         let mut why = None;
         let status = rig.status();
-        let (state, text) = if let Some(preview) = taking {
-            let (taken, of) = preview.progress();
+        let (state, text) = if let Some(at) = taking {
+            let (taken, of) = self.preview.progress().unwrap_or_default();
             progress = Some(taken as f32 / of.max(1) as f32);
             detail = Some(match status {
                 Status::Moving { left, .. } => t!(
                     "moco-preview-moving",
-                    frame = preview.at() + 1,
+                    frame = at + 1,
                     seconds = format!("{:.1}", left.as_secs_f32())
                 ),
-                _ => t!("moco-preview-taking", frame = preview.at() + 1),
+                _ => t!("moco-preview-taking", frame = at + 1),
             });
             (
                 Dot::Lit,

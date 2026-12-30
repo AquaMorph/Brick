@@ -19,7 +19,24 @@ impl MocoTab {
     pub(super) fn record(&mut self, from: usize, end: usize, moco: &ShotMoco, axes: &[Axis]) {
         self.timeline.playing = None;
         self.retry_rig = true;
-        self.preview = Some(Preview::start(from, end, moco, axes));
+        self.preview.record(from..end.max(from + 1), moco, axes);
+    }
+
+    /// Takes the frames before `end` that are out of date again (MC19).
+    pub(super) fn update_preview(&mut self, end: usize, moco: &ShotMoco, axes: &[Axis]) {
+        self.timeline.playing = None;
+        self.retry_rig = true;
+        self.preview.update(end, moco, axes);
+    }
+
+    /// The frames previewed that play over and over, or would (MC6).
+    pub(super) fn recorded(&self) -> Option<std::ops::Range<usize>> {
+        self.preview.recorded(self.timeline.playhead)
+    }
+
+    /// The playback under way, when it is looping the preview.
+    pub(super) fn looping(&self) -> Option<(usize, std::time::Instant)> {
+        (self.timeline.playing).filter(|playing| self.preview.replay == Some(*playing))
     }
 
     #[allow(clippy::too_many_arguments)]

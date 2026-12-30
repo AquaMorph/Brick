@@ -26,6 +26,7 @@ use brick_project::{
 };
 
 mod controller;
+mod coverage;
 mod details;
 mod ends;
 mod follow;
@@ -328,8 +329,8 @@ pub struct MocoTab {
     known: Option<ShotMoco>,
     /// The ids of the axes there were then.
     known_axes: Vec<u32>,
-    /// The move being previewed, or last previewed (MC6).
-    preview: Option<Preview>,
+    /// The frames previewed of the shot's move, and taking them (MC6).
+    preview: Preview,
     /// Asked to send the rig to the playhead's frame (MC5).
     move_rig: bool,
     /// The rig following changes to the keys (MC18).
@@ -382,7 +383,7 @@ impl Default for MocoTab {
             history: History::default(),
             known: None,
             known_axes: Vec::new(),
-            preview: None,
+            preview: Preview::default(),
             move_rig: false,
             follow: Follow::default(),
             hand: None,
@@ -424,9 +425,7 @@ impl MocoTab {
         self.move_rig = false;
         self.follow.halt();
         self.hand = None;
-        if let Some(preview) = &mut self.preview {
-            preview.stop();
-        }
+        self.preview.stop();
     }
 
     /// Says whether a frame is being captured or waits to be, on whatever
@@ -437,7 +436,7 @@ impl MocoTab {
 
     /// Whether a preview is taking its frames (MC6).
     pub fn previewing(&self) -> bool {
-        self.preview.as_ref().is_some_and(Preview::taking)
+        self.preview.taking()
     }
 
     /// Whether the timeline is playing.
@@ -449,7 +448,13 @@ impl MocoTab {
     /// How many frames the preview has taken, of how many, if there is one.
     #[cfg(test)]
     pub fn preview_progress(&self) -> Option<(usize, usize)> {
-        self.preview.as_ref().map(Preview::progress)
+        self.preview.progress()
+    }
+
+    /// How many of the shot's first `frames` have an up to date preview.
+    #[cfg(test)]
+    pub fn previewed(&self, frames: usize) -> usize {
+        self.preview.count(frames)
     }
 
     /// Selects a key and opens the Controllers dialog over it.
@@ -612,16 +617,13 @@ impl MocoTab {
         {
             self.key = None;
         }
-        // A preview of other keys or axes is of no use any longer.
-        if self
-            .preview
-            .as_ref()
-            .is_some_and(|preview| !preview.is_of(&moco, &axes))
+        // Frames previewed of other keys are out of date, and a loop of
+        // them ends (MC6, MC19).
+        self.preview.compare(&moco, &axes);
+        if let Some((from, _)) = self.looping()
+            && !(self.preview).all_current(from..from + self.timeline.play_frames)
         {
-            if self.preview.as_ref().and_then(|p| p.replay) == self.timeline.playing {
-                self.timeline.playing = None;
-            }
-            self.preview = None;
+            self.timeline.playing = None;
         }
         let span = Span {
             keys: moco.last_frame() as usize,
@@ -652,8 +654,7 @@ impl MocoTab {
         if self.previewing() {
             self.timeline.playing = None;
         }
-        let looping = self.timeline.playing.is_some()
-            && self.preview.as_ref().and_then(|p| p.replay) == self.timeline.playing;
+        let looping = self.looping().is_some();
         let playing = self.timeline.playing.is_some();
         self.timeline.advance_playback(ui.ctx(), fps, looping);
         if playing || self.previewing() {
@@ -702,7 +703,9 @@ impl MocoTab {
             let axis = axes.iter().find(|axis| axis.id == id);
             axis.is_some_and(|axis| jog::Ready::of(axis, rig).is_some())
         });
-        self.zeros.follow(ui.ctx(), rig);
+        if let Some(by) = self.zeros.follow(ui.ctx(), rig) {
+            self.preview.rezero(&by);
+        }
         self.ends.follow(ui.ctx(), &axes, rig, &mut changes, errors);
         self.follow_kept(rig, errors);
         let width = &mut remembered.details_width;
@@ -782,6 +785,7 @@ impl MocoTab {
                 // The project's motors stay on the controller renamed.
                 Some(controller::DialogAction::Renamed { from, to }) => {
                     self.zeros.rename(&from, &to);
+                    self.preview.rename(&from, &to);
                     if let Err(e) = project.rename_controller(&from, &to) {
                         errors.push(t!("error-save-axis", error = e.to_string()));
                     }
@@ -798,32 +802,26 @@ impl MocoTab {
             self.follow.settle();
         }
         // Stopping the rig stops the preview moving it.
-        if rig.stopped()
-            && let Some(preview) = &mut self.preview
-        {
-            preview.stop();
+        if rig.stopped() {
+            self.preview.stop();
         }
         // A preview the rig cannot keep up with stops, saying why (MC9).
-        if let Some(preview) = &mut self.preview
-            && preview.taking()
+        if self.preview.taking()
             && let Some(why) = rig.blocked()
         {
-            preview.stop();
+            self.preview.stop();
             errors.push(why);
         }
-        if let Some(preview) = &mut self.preview
-            && preview.taking()
-        {
-            let taking = preview.step(rig, cameras);
-            self.timeline.playhead = preview.at().min(preview.end - 1);
+        if let Some(at) = self.preview.at() {
+            let taking = self.preview.step(rig, cameras);
+            self.timeline.playhead = self.preview.at().unwrap_or(at);
             self.timeline.reveal = true;
             if taking {
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(16));
-            } else {
+            } else if let Some(range) = self.recorded() {
                 // Taken: it plays at the frame rate, as it will look.
-                let (from, end) = (preview.from, preview.at());
-                self.timeline.play_from(from, end);
+                self.timeline.play_from(range.start, range.end);
             }
         }
         // The controller's positions and connection show as they change.
@@ -1446,9 +1444,8 @@ impl MocoTab {
                         .add(ToolButton::icon_text(Icon::Stop, t!("moco-preview-stop")))
                         .on_hover_text(t!("moco-preview-stop-hint"))
                         .clicked()
-                        && let Some(preview) = &mut tab.preview
                     {
-                        preview.stop();
+                        tab.preview.stop();
                     }
                 } else if ui
                     .add_enabled(
