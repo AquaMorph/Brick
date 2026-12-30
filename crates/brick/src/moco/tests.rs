@@ -1143,6 +1143,81 @@ fn a_motors_ends_are_calibrated_by_moving_it_to_them() {
     assert!(d.rig.errors().is_empty());
 }
 
+/// MC20: a motor is said to be somewhere else in the Controllers dialog, in its
+/// unit, without moving it, and that is undone as a zero is.
+#[test]
+fn a_motors_position_is_typed_in_the_controllers_dialog() {
+    let Some(controller) = brick_moco::simulator::controller() else {
+        return;
+    };
+    let (_dir, mut project, _, _) = shot_project();
+    let axis = Axis {
+        motor: Some(Motor::new("sim", 2)),
+        ..Axis::new(AxisKind::Motor, "Slide".into())
+    };
+    project.add_axis(axis).unwrap();
+    let mut d = Driver::new(project, Rig::with_controller(controller));
+    d.until("the controller", |d| d.controller().connected());
+    d.rig
+        .controllers_mut()
+        .all_mut()
+        .next()
+        .unwrap()
+        .setup(vec![
+            "config name=sim".into(),
+            "config 2 unit=mm scale=80".into(),
+        ]);
+    d.until("the unit", |d| {
+        d.rig.controller("sim").is_ok() && d.controller().snapshot().axes[&2].scale == 80.0
+    });
+    let enabled = |d: &Driver, name: &str| {
+        crate::ui_test::drawn(&d.ctx, &d.last)
+            .iter()
+            .any(|w| w.name == name && !w.disabled)
+    };
+    d.press(&t!("moco-controllers-count", count = 1));
+    d.press(&t!("moco-motor-item", number = 2));
+    for _ in 0..12 {
+        d.pass(Vec::new());
+    }
+    let (field, set) = (t!("moco-motor-position"), t!("moco-position-set-button"));
+    assert!(!enabled(&d, &set), "nothing entered");
+    let home = d.controller().snapshot().home.get(&2).copied();
+    d.press(&field);
+    d.pass(vec![egui::Event::Text("12.5".into())]);
+    d.pass(Vec::new());
+    assert_eq!(d.at(2), Some(0), "not until it is set");
+    d.press(&set);
+    d.until("the position", |d| d.at(2) == Some(1000) && d.at_rest());
+    d.until("nothing left to set", |d| !enabled(d, &set));
+    if let Some(home) = home {
+        assert_eq!(d.controller().snapshot().home.get(&2), Some(&(home + 1000)));
+    }
+    // Entered but not set, it goes with the page.
+    d.press(&field);
+    d.pass(vec![egui::Event::Text("3".into())]);
+    d.pass(Vec::new());
+    assert!(enabled(&d, &set));
+    for number in [3, 2] {
+        d.press(&t!("moco-motor-item", number = number));
+        for _ in 0..12 {
+            d.pass(Vec::new());
+        }
+    }
+    assert!(!enabled(&d, &set));
+    d.press(&t!("moco-controllers-close"));
+    let undo = t!("moco-undo-position");
+    d.until("undo offered", |d| enabled(d, &undo));
+    // Undone after moving on, only the correction is taken back.
+    let controller = d.rig.controllers_mut().all_mut().next().unwrap();
+    controller.move_to(std::collections::BTreeMap::from([(2, 1040)]));
+    d.until("moved on", |d| d.at(2) == Some(1040) && d.at_rest());
+    d.press(&undo);
+    d.until("the zero before", |d| d.at(2) == Some(40));
+    assert_eq!(d.tab.zeros.count(), 0);
+    assert!(d.rig.errors().is_empty());
+}
+
 /// MC18: the rig goes along with a key as it is changed, whole, but an axis
 /// moved by hand stays until it is keyed, a key dragged to another frame
 /// waits until it is let go, and Stop Rig stops it for the rest of the drag.

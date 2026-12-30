@@ -157,6 +157,21 @@ fn format_value(axis: &Axis, value: f32, unit: Option<&MotorUnit>) -> String {
     }
 }
 
+/// What to call motor `number` of the controller on `port`: its axis's name in
+/// the project, or else its own on the controller, or its number.
+fn motor_name(axes: &[Axis], rig: &Rig, port: &str, number: u8) -> String {
+    let controller = rig.controllers().on_port(port);
+    let on = controller.and_then(brick_moco::Controller::name);
+    let axis = axes.iter().find(|axis| {
+        axis.motor
+            .as_ref()
+            .is_some_and(|m| m.axis == number && on.as_ref() == Some(&m.controller))
+    });
+    axis.map(|axis| axis.name.clone())
+        .or_else(|| controller?.snapshot().axes.get(&number)?.name.clone())
+        .unwrap_or_else(|| t!("moco-motor-item", number = number))
+}
+
 fn kind_name(kind: AxisKind) -> String {
     match kind {
         AxisKind::Focus => t!("moco-axis-focus"),
@@ -321,7 +336,7 @@ pub struct MocoTab {
     lane_height: f32,
     /// The height the lanes are being dragged to, until let go of.
     resizing: Option<f32>,
-    /// The zeros set, which can be undone (MC15).
+    /// The zeros and positions set, which can be undone (MC15, MC20).
     zeros: Zeros,
     /// Calibrating where a motor's travel begins and ends (MC17).
     ends: Ends,
@@ -785,8 +800,14 @@ impl MocoTab {
         // The rig goes to the playhead's frame when asked, and a preview
         // takes its next frame once the rig is in position there (MC5,
         // MC6).
+        let placing = !self.previewing() && self.zeros.ready(rig);
         if let Some(dialog) = &mut self.controllers {
-            match dialog.show(ui.ctx(), rig, &mut self.ends) {
+            match dialog.show(ui.ctx(), rig, &mut self.ends, placing) {
+                Some(controller::DialogAction::Place { port, number, at }) => {
+                    let name = motor_name(&axes, rig, &port, number);
+                    self.zeros.place(rig, &port, number, at, name);
+                    ui.ctx().request_repaint();
+                }
                 Some(controller::DialogAction::Close) => self.controllers = None,
                 // The project's motors stay on the controller renamed.
                 Some(controller::DialogAction::Renamed { from, to }) => {
