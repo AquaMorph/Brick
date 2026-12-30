@@ -1143,6 +1143,21 @@ fn a_motors_ends_are_calibrated_by_moving_it_to_them() {
     assert!(d.rig.errors().is_empty());
 }
 
+/// MC3: live view is made large and small again, by its button or the
+/// picture, leaving room for the timeline in the smallest window.
+#[test]
+fn live_view_is_enlarged_and_shrunk() {
+    let (_dir, project, ..) = shot_project();
+    let mut d = Driver::new(project, Rig::default());
+    d.remembered.details_width = 350;
+    d.pass(Vec::new());
+    d.press("Enlarge");
+    let large = f32::from(d.remembered.details_width);
+    assert!((LARGE_LEAST..=crate::MIN_WINDOW_SIZE.x * LARGE_SHARE).contains(&large));
+    d.press("Shrink");
+    assert_eq!(d.remembered.details_width, 350);
+}
+
 /// Every motor is keyed where it is in one change, whichever axis is
 /// selected, and none is when one cannot be (MC14).
 #[test]

@@ -47,8 +47,15 @@ use lane_controls::Ask;
 use preview::Preview;
 use zero::Zeros;
 
-/// The widths the details at the right can take (MC3).
-pub const DETAILS_WIDTHS: RangeInclusive<u16> = 280..=600;
+/// The widths the details at the right can take (MC3), and the most of the
+/// room beside the timeline.
+pub const DETAILS_WIDTHS: RangeInclusive<u16> = 280..=900;
+const DETAILS_SHARE: f32 = 0.6;
+
+/// The most of that room they take to show live view large, and the least
+/// they do, wider than they are at first.
+const LARGE_SHARE: f32 = 0.45;
+const LARGE_LEAST: f32 = 400.0;
 
 /// Width of the column at the left of the timeline naming each axis and
 /// moving it by hand, pinned as the lanes scroll across.
@@ -320,6 +327,10 @@ pub struct MocoTab {
     preview: Option<Preview>,
     /// Asked to send the rig to the playhead's frame (MC5).
     move_rig: bool,
+    /// The width the details are to take, and the one they had before live
+    /// view was made large (MC3).
+    widen: Option<u16>,
+    narrow: Option<u16>,
     /// An axis waiting for its removal to be confirmed (MC2).
     removing: Option<u32>,
     /// An axis's name as it is typed, until typing ends.
@@ -361,6 +372,8 @@ impl Default for MocoTab {
             known_axes: Vec::new(),
             preview: None,
             move_rig: false,
+            widen: None,
+            narrow: None,
             removing: None,
             naming: None,
             setup: false,
@@ -495,6 +508,7 @@ impl MocoTab {
                 zeros: std::mem::take(&mut self.zeros),
                 ends: std::mem::take(&mut self.ends),
                 keeping: std::mem::take(&mut self.keeping),
+                narrow: self.narrow,
                 ..Self::default()
             };
         }
@@ -665,8 +679,18 @@ impl MocoTab {
         self.ends.follow(ui.ctx(), &axes, rig, &mut changes, errors);
         self.follow_kept(rig, errors);
         let width = &mut remembered.details_width;
-        details_panel(ui, "moco_details", width, DETAILS_WIDTHS, |ui| {
-            self.details(ui, &axes, &moco, cameras, rig, &mut changes);
+        let share = |share: f32| {
+            let most = f32::from(*DETAILS_WIDTHS.end());
+            (ui.available_width() * share).clamp(f32::from(*DETAILS_WIDTHS.start()), most) as u16
+        };
+        let most = share(LARGE_SHARE);
+        let widths = match self.widen.take() {
+            Some(width) => width..=width,
+            None => *DETAILS_WIDTHS.start()..=share(DETAILS_SHARE),
+        };
+        let had = *width;
+        details_panel(ui, "moco_details", width, widths, |ui| {
+            self.details(ui, &axes, &moco, cameras, rig, &mut changes, (had, most));
         });
         if let Some(axis) = self.target_axis(&axes) {
             egui::Panel::top("moco_move")
