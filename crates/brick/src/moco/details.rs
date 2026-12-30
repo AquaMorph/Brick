@@ -648,7 +648,12 @@ fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32, movers: Movers<'
             t!("moco-motor-position"),
             format_value(axis, *range.start(), unit.as_ref()),
             format_value(axis, *range.end(), unit.as_ref()),
-            t!("moco-motor-field-hint"),
+            // To the step, which its unit may round.
+            format!(
+                "{}\n{}",
+                t!("moco-motor-field-hint"),
+                format_value(axis, *value, None)
+            ),
             String::new(),
         ),
     };
@@ -683,6 +688,7 @@ fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32, movers: Movers<'
             [VALUE_WIDTH + 20.0, VALUE_HEIGHT],
             MotorUnit::field(
                 unit.as_ref(),
+                f64::from(*value),
                 egui::DragValue::new(value)
                     .range(reach)
                     .max_decimals(0)
@@ -775,6 +781,7 @@ fn motor_settings(
             [VALUE_WIDTH, VALUE_HEIGHT],
             MotorUnit::field(
                 unit.as_ref(),
+                f64::from(motor.max),
                 egui::DragValue::new(&mut edited.max)
                     .range(motor.min + 1.0..=*STEPS.end())
                     .max_decimals(0)
@@ -787,6 +794,7 @@ fn motor_settings(
             [VALUE_WIDTH, VALUE_HEIGHT],
             MotorUnit::field(
                 unit.as_ref(),
+                f64::from(motor.min),
                 egui::DragValue::new(&mut edited.min)
                     .range(*STEPS.start()..=motor.max - 1.0)
                     .max_decimals(0)

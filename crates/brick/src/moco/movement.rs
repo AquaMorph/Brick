@@ -113,9 +113,17 @@ impl MocoTab {
                             frame = key.frame,
                             value = format_value(axis, key.value, unit.as_ref())
                         );
+                        // As wide for any position in the lane, so nothing
+                        // beside it moves as this one changes.
+                        let range = axis.range();
+                        let widest = [*range.start(), *range.end()].map(|value| {
+                            let value = format_value(axis, value, unit.as_ref());
+                            t!("moco-endpoint", frame = key.frame, value = value)
+                        });
                         if ui
                             .add(
                                 ToolButton::text(label)
+                                    .room_for(widest)
                                     .framed()
                                     .toggle(self.key == Some(key.frame)),
                             )

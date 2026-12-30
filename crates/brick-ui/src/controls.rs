@@ -850,6 +850,8 @@ pub struct ToolButton {
     name: String,
     kind: Kind,
     min_width: f32,
+    /// Other texts it is wide enough for.
+    room_for: Vec<String>,
     /// Whether a toggle that is on fills itself, rather than its caller
     /// painting the fill under it.
     on_fill: bool,
@@ -867,6 +869,7 @@ impl ToolButton {
             name: name.into(),
             kind: Kind::Plain,
             min_width: BUTTON_HEIGHT,
+            room_for: Vec::new(),
             on_fill: true,
             framed: false,
         }
@@ -880,6 +883,7 @@ impl ToolButton {
             text: Some(text),
             kind: Kind::Plain,
             min_width: 0.0,
+            room_for: Vec::new(),
             on_fill: true,
             framed: false,
         }
@@ -921,15 +925,25 @@ impl ToolButton {
         self.min_width = width;
         self
     }
+
+    /// Makes the button wide enough for any of `texts` in place of its own,
+    /// for text that changes while it shows.
+    pub fn room_for(mut self, texts: impl IntoIterator<Item = String>) -> Self {
+        self.room_for = texts.into_iter().collect();
+        self
+    }
 }
 
 impl Widget for ToolButton {
     fn ui(self, ui: &mut Ui) -> Response {
         let font = TextStyle::Button.resolve(ui.style());
-        let galley = self.text.map(|text| {
+        let layout = |text| {
             ui.painter()
-                .layout_no_wrap(text, font, Color32::PLACEHOLDER)
-        });
+                .layout_no_wrap(text, font.clone(), Color32::PLACEHOLDER)
+        };
+        let galley = self.text.map(layout);
+        let room = self.room_for.into_iter().map(layout);
+        let room = room.fold(0.0_f32, |width, galley| width.max(galley.size().x));
         let icon_width = if self.icon.is_some() { ICON_SIZE } else { 0.0 };
         let text_width = galley.as_ref().map_or(0.0, |g| g.size().x);
         let gap = if self.icon.is_some() && galley.is_some() {
@@ -938,7 +952,8 @@ impl Widget for ToolButton {
             0.0
         };
         let content = icon_width + gap + text_width;
-        let width = (content + 2.0 * PADDING).max(self.min_width);
+        let widest = content.max(icon_width + gap + room);
+        let width = (widest + 2.0 * PADDING).max(self.min_width);
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(width, BUTTON_HEIGHT), Sense::click());
         let enabled = ui.is_enabled();

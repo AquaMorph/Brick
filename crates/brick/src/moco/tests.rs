@@ -857,10 +857,10 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
             d.until(button, |d| d.at(2) == Some(target) && d.at_rest());
         }
         // Typed, it goes there once Enter is pressed, and not before.
-        d.type_position(&on("25.90 deg"), "15", egui::Key::Escape);
+        d.type_position(&on("25.9 deg"), "15", egui::Key::Escape);
         assert!(d.tab.jog.fresh() == d.tab.jog, "nothing is typed");
         assert_eq!(d.at(2), Some(1036));
-        d.type_position(&on("25.90 deg"), "15", egui::Key::Enter);
+        d.type_position(&on("25.9 deg"), "15", egui::Key::Enter);
         d.until("the position typed", |d| {
             d.at(2) == Some(600) && d.at_rest()
         });
@@ -1192,7 +1192,7 @@ fn a_motors_position_is_typed_in_the_controllers_dialog() {
     let controller = d.rig.controllers_mut().all_mut().next().unwrap();
     controller.move_to(std::collections::BTreeMap::from([(2, 80)]));
     d.until("away from Home", |d| {
-        d.at(2) == Some(80) && d.at_rest() && shows(d, "0.00")
+        d.at(2) == Some(80) && d.at_rest() && shows(d, "0.0")
     });
     d.until("Home offered here", |d| enabled(d, &set_home));
     // Typed instead, within the motor's limits, without moving it.
@@ -1232,7 +1232,7 @@ fn a_motors_position_is_typed_in_the_controllers_dialog() {
     d.until("the position", |d| d.at(2) == Some(1000) && d.at_rest());
     d.until("nothing left to set", |d| !enabled(d, &set));
     assert_eq!(d.controller().snapshot().home.get(&2), Some(&920));
-    d.until("the Home from the new zero", |d| shows(d, "11.50"));
+    d.until("the Home from the new zero", |d| shows(d, "11.5"));
     // Entered but not set, it goes with the page.
     d.press(&field);
     d.pass(vec![egui::Event::Text("3".into())]);
@@ -1664,19 +1664,75 @@ fn motor_units_round_trip_whole_steps() {
     let mut unit = MotorUnit {
         name: "deg".into(),
         scale: 17.7778,
+        decimals: 1,
     };
-    assert_eq!(format_value(&axis, -800.0, Some(&unit)), "-45.00 deg");
+    assert_eq!(format_value(&axis, -800.0, Some(&unit)), "-45.0 deg");
     assert_eq!(unit.parse("1.5"), Some(27.0));
     assert_eq!(unit.parse("NaN"), None);
-    // No more decimals than tell a step from the next.
+    // As many decimals wherever it is, and no sign on what shows as zero.
     unit.scale = 22755.57;
+    unit.decimals = 2;
     assert_eq!(unit.number(113_778.0), "5.00");
-    assert_eq!(unit.number(113_779.0), "5.00005");
+    assert_eq!(unit.number(113_779.0), "5.00");
+    assert_eq!(unit.number(-1.0), "0.00");
+    assert_eq!(unit.number(-228.0), "-0.01");
+    // Exactly, no more decimals than tell a step from the next.
+    assert_eq!(unit.exact(113_778.0), "5.00");
+    assert_eq!(unit.exact(113_779.0), "5.00005");
     for scale in [17.7778, 1000.0, 3200.0] {
         unit.scale = scale;
         for steps in [-800.0, -1.0, 0.0, 1.0, 12345.0] {
-            assert_eq!(unit.parse(&unit.number(steps)), Some(steps));
+            assert_eq!(unit.parse(&unit.exact(steps)), Some(steps));
         }
+    }
+}
+
+/// MC10: clicking a position's field and leaving it keeps the step it was at,
+/// though fewer decimals show, while typing another changes it.
+#[test]
+fn leaving_a_position_field_keeps_its_step() {
+    let unit = MotorUnit {
+        name: "cm".into(),
+        scale: 22755.57,
+        decimals: 2,
+    };
+    let ctx = crate::ui_test::context();
+    let mut value = 113_800.0_f32;
+    let mut pass = |events: Vec<egui::Event>| {
+        let input = crate::ui_test::input(egui::vec2(400.0, 200.0), events);
+        let mut at = egui::Pos2::ZERO;
+        let _ = crate::ui_test::run(&ctx, input, |ui| {
+            let shown = f64::from(value);
+            let field = egui::DragValue::new(&mut value).max_decimals(0);
+            at = ui
+                .add(MotorUnit::field(Some(&unit), shown, field))
+                .rect
+                .center();
+        });
+        (at, value)
+    };
+    let (field, _) = pass(vec![]);
+    let away = egui::pos2(300.0, 150.0);
+    for (typed, expected) in [(None, 113_800.0), (Some("5.01"), 114_005.0)] {
+        for events in crate::ui_test::click(field) {
+            pass(events);
+        }
+        pass(vec![]);
+        assert!(ctx.memory(egui::Memory::focused).is_some());
+        if let Some(text) = typed {
+            pass(vec![egui::Event::Text(text.into())]);
+        }
+        for events in crate::ui_test::click(away) {
+            pass(events);
+        }
+        pass(vec![]);
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+        pass(vec![]);
+        assert_eq!(pass(vec![]).1, expected);
     }
 }
 

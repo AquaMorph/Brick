@@ -1041,13 +1041,14 @@ fn position_row(
                 return None;
             };
             let mut value = entered.unwrap_or(at);
+            let shown = value as f64;
             // A hundredth of the unit for each point dragged.
             let speed = unit.map_or(1.0, |unit| (unit.scale / 100.0).max(0.25));
             let field = egui::DragValue::new(&mut value)
                 .range(POSITIONS)
                 .speed(speed);
             let field = match unit {
-                Some(_) => MotorUnit::field(unit, field),
+                Some(_) => MotorUnit::field(unit, shown, field),
                 None => field.suffix(format!(" {}", t!("moco-setting-steps"))),
             };
             let size = Vec2::new(ui.available_width(), 23.0);
@@ -1129,7 +1130,11 @@ impl HomeRow<'_> {
                     egui::WidgetInfo::labeled(egui::accesskit::Role::Button, enabled, &name)
                 });
                 let why = if !reached {
-                    let (min, max) = (show(config.min), show(config.max));
+                    let exact = |at: i64| match unit {
+                        Some(unit) => format!("{} {suffix}", unit.exact(at as f64)),
+                        None => show(at),
+                    };
+                    let (min, max) = (exact(config.min), exact(config.max));
                     t!("moco-home-out-of-reach", min = min, max = max)
                 } else if entered.is_some() {
                     t!("moco-home-moving")
@@ -1144,6 +1149,7 @@ impl HomeRow<'_> {
                     let shown = entered.or(self.home);
                     // Entered from where the motor is while there is none.
                     let mut value = shown.unwrap_or(at);
+                    let steps_shown = value as f64;
                     let speed = unit.map_or(1.0, |unit| (unit.scale / 100.0).max(0.25));
                     let field = egui::DragValue::new(&mut value)
                         .range(POSITIONS)
@@ -1156,7 +1162,7 @@ impl HomeRow<'_> {
                                 None => text.trim().replace('−', "-").parse().ok(),
                             })
                     } else if unit.is_some() {
-                        MotorUnit::field(unit, field)
+                        MotorUnit::field(unit, steps_shown, field)
                     } else {
                         field.suffix(format!(" {steps}"))
                     };

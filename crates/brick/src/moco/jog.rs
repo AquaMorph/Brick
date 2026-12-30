@@ -118,20 +118,33 @@ fn usual_pair(usual: usize, count: usize) -> [usize; 2] {
 /// was set (MF11).
 type Kept = [Option<Distance>; 2];
 
-fn kept(config: &AxisConfig, unit: Option<&MotorUnit>) -> Kept {
+fn kept(config: &AxisConfig, in_unit: bool) -> Kept {
     ["small", "large"].map(|key| {
         let (_, value) = config.fields.iter().find(|(k, _)| k == key)?;
         let value = value
             .parse::<f64>()
             .ok()
             .filter(|v| v.is_finite() && *v > 0.0)?;
-        Some(match unit {
+        Some(if !in_unit {
+            Distance::Steps(value.round().max(1.0) as i64)
+        } else if (value * config.scale).round() <= 1.0 {
             // As it is offered, rather than as a fraction of the unit.
-            Some(_) if (value * config.scale).round() <= 1.0 => Distance::Steps(1),
-            Some(_) => Distance::Units(value),
-            None => Distance::Steps(value.round().max(1.0) as i64),
+            Distance::Steps(1)
+        } else {
+            Distance::Units(value)
         })
     })
+}
+
+/// How many decimals a motor's positions show in `unit`: as many as suit it,
+/// or more for a distance the controller keeps that is finer (MC10).
+pub(super) fn decimals(config: &AxisConfig, unit: &str) -> usize {
+    let kept = kept(config, true).into_iter().flatten();
+    kept.filter_map(|distance| match distance {
+        Distance::Units(units) => Some(units.to_string().split_once('.')?.1.len().min(4)),
+        Distance::Steps(_) => None,
+    })
+    .fold(units::decimals(config, unit), usize::max)
 }
 
 /// The distances offered in a lane, those the controller keeps among them,
@@ -358,7 +371,7 @@ impl Jog {
         button: Vec2,
         field: Vec2,
     ) -> Option<Asked> {
-        let kept = kept(motor.config, motor.unit);
+        let kept = kept(motor.config, motor.unit.is_some());
         let (distances, usual) = lane_offered(motor.config, motor.unit, kept);
         let named = motor.unit.map(|unit| unit.name.clone());
         // Those picked in another unit, or no longer offered, are not kept
@@ -478,6 +491,10 @@ impl Jog {
             Some(unit) => format!("{} {}", unit.number(at as f64), unit.name),
             None => steps(at),
         };
+        let exact = |at: i64| match unit {
+            Some(unit) => format!("{} {}", unit.exact(at as f64), unit.name),
+            None => steps(at),
+        };
         let id = go_to_field();
         let typing = self.typing.as_mut().filter(|(id, ..)| *id == motor.axis);
         let Some((_, text, why)) = typing else {
@@ -542,8 +559,8 @@ impl Jog {
         if to.is_none() {
             *why = Some(t!(
                 "moco-go-to-outside",
-                min = show(config.min),
-                max = show(config.max)
+                min = exact(config.min),
+                max = exact(config.max)
             ));
         }
         // It stays open until it is taken, as while the motor still moves.
@@ -823,7 +840,7 @@ mod tests {
         let of = |words: &str| {
             let config = config(words);
             let unit = MotorUnit::of(&config);
-            let kept = kept(&config, unit.as_ref());
+            let kept = kept(&config, unit.is_some());
             let (distances, pair) = lane_offered(&config, unit.as_ref(), kept);
             pair.map(|index| distances[index].number()).join(" ")
         };
@@ -837,6 +854,21 @@ mod tests {
             of("axis=1 ready=1 scale=1 unit=- small=30 large=300"),
             "30 300"
         );
+    }
+
+    /// MC10: the decimals suit the unit, not the motor's resolution, unless
+    /// the controller keeps a finer distance.
+    #[test]
+    fn positions_show_the_decimals_their_unit_needs() {
+        let of = |text: &str| MotorUnit::of(&config(text)).unwrap().decimals;
+        assert_eq!(of("axis=1 ready=1 scale=22755.57 unit=cm"), 2);
+        assert_eq!(of("axis=1 ready=1 scale=17.7778 unit=deg"), 1);
+        assert_eq!(of("axis=1 ready=1 scale=17.7778 unit=deg small=0.0562"), 1);
+        assert_eq!(of("axis=1 ready=1 scale=800 unit=mm small=0.05"), 2);
+        let turns = "axis=1 ready=1 speed=20000 scale=80000 min=0";
+        assert_eq!(of(&format!("{turns} max=160000 unit=m")), 3);
+        assert_eq!(of("axis=1 ready=1 scale=1 min=0 max=160000 unit=x"), 0);
+        assert_eq!(of("axis=1 ready=1 scale=10 min=5 max=5 unit=x"), 1);
     }
 
     #[test]
@@ -871,6 +903,7 @@ mod tests {
         let unit = MotorUnit {
             name: "mm".into(),
             scale: 80.0,
+            decimals: 1,
         };
         assert_eq!(typed_steps(" 12.5 ", Some(&unit)), Some(1000));
         assert_eq!(typed_steps("−12.5 mm", Some(&unit)), Some(-1000));
