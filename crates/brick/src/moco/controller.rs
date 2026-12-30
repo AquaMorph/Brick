@@ -20,8 +20,11 @@ use crate::project_settings::{CARD_MARGIN, card, divider, primary, secondary, se
 /// The Controllers dialog's width.
 const WIDTH: f32 = 756.0;
 
-/// Room for the ten rows and two titles in each motor column.
+/// Room for the eleven rows and two titles in the taller motor column.
 const PAGE_HEIGHT: f32 = 446.0;
+
+/// Height of a row in a motor column.
+const MOTOR_ROW: f32 = 32.0;
 
 /// Width of the controller's name and jog time, beside Name It.
 const CONTROLLER_FIELD_WIDTH: f32 = 220.0;
@@ -110,6 +113,8 @@ pub(super) struct Dialog {
     /// The position entered for the motor shown, in steps, until it is set
     /// (MC20).
     position: Option<i64>,
+    /// The Home entered for it, in steps, until it is set (MC22).
+    home: Option<i64>,
     /// What was sent to it, until it is done.
     sent: Option<(u64, Sent)>,
     /// What the last action did, or why it failed.
@@ -148,6 +153,7 @@ impl Dialog {
             draft: settings::Settings::default(),
             measurements: BTreeMap::new(),
             position: None,
+            home: None,
             sent: None,
             note: None,
             export: None,
@@ -159,6 +165,7 @@ impl Dialog {
     fn pick(&mut self, port: String, snapshot: &Snapshot) {
         self.measurements.clear();
         self.position = None;
+        self.home = None;
         self.port = Some(port);
         self.page = Page::Controller;
         self.outgoing = None;
@@ -697,6 +704,7 @@ impl Dialog {
                 },
             ) {
                 self.position = None;
+                self.home = None;
                 self.previous = std::mem::take(&mut self.frame);
                 self.outgoing = Some((previous, ui.input(|i| i.time)));
                 ui.ctx()
@@ -878,8 +886,26 @@ impl Dialog {
                     // Not until limits lifted before are back.
                     let ready = config.ready && !ends.holds(port);
                     let position = (at.filter(|_| config.ready), &mut self.position, placing);
-                    match calibration(right, config, supported, ready, position) {
-                        Some(Calibrate::Position(at)) => placed = Some(at),
+                    let home = HomeRow {
+                        home: snapshot.home.get(&number).copied(),
+                        entered: &mut self.home,
+                        typed: snapshot.home_typed,
+                        kept: snapshot.persistent_points,
+                    };
+                    match calibration(right, config, supported, ready, position, home) {
+                        Some(Calibrate::Position(at)) => {
+                            // A Home entered was measured from the old zero.
+                            self.home = None;
+                            placed = Some(at);
+                        }
+                        Some(Calibrate::Home(to)) => {
+                            if let Some(controller) = rig.controllers().on_port(port) {
+                                match to {
+                                    Some(to) => controller.set_home_at([(number, to)].into()),
+                                    None => controller.set_home(std::iter::once(number)),
+                                }
+                            }
+                        }
                         Some(Calibrate::Scale) => {
                             *measurement = Measurement {
                                 open: true,
@@ -909,18 +935,21 @@ enum Calibrate {
     Ends,
     /// Where it is now, in steps (MC20).
     Position(i64),
+    /// Its Home, to a position in steps, or else to where it is now (MC22).
+    Home(Option<i64>),
 }
 
 /// What is found by moving the motor rather than typed, as the controller
 /// has it, each with a button to calibrate it: its scale when `scaled`, and
 /// its ends while `ready`. `position` is where the motor is, the one entered,
-/// and whether it can be set (MC20).
+/// and whether it can be set (MC20). `home` is its Home (MC22).
 fn calibration(
     ui: &mut egui::Ui,
     config: &brick_moco::protocol::AxisConfig,
     scaled: bool,
     ready: bool,
     (at, entered, placing): (Option<i64>, &mut Option<i64>, bool),
+    home: HomeRow,
 ) -> Option<Calibrate> {
     let unit = MotorUnit::of(config);
     let mut asked = None;
@@ -928,6 +957,10 @@ fn calibration(
     card(ui, |ui| {
         if let Some(at) = position_row(ui, unit.as_ref(), at, entered, placing) {
             asked = Some(Calibrate::Position(at));
+        }
+        divider(ui);
+        if let Some(to) = home.show(ui, unit.as_ref(), config, at, placing) {
+            asked = Some(Calibrate::Home(to));
         }
         divider(ui);
         if scaled {
@@ -980,7 +1013,7 @@ fn position_row(
     placing: bool,
 ) -> Option<i64> {
     ui.horizontal(|ui| {
-        ui.set_min_height(36.0);
+        ui.set_min_height(MOTOR_ROW);
         ui.spacing_mut().item_spacing.x = 8.0;
         let hint = t!("moco-position-hint");
         ui.allocate_ui(Vec2::new(124.0, 22.0), |ui| {
@@ -1032,6 +1065,125 @@ fn position_row(
     .inner
 }
 
+/// Where a motor's Home is, measured from zero (MC22).
+struct HomeRow<'a> {
+    home: Option<i64>,
+    /// The one entered, until it is set.
+    entered: &'a mut Option<i64>,
+    /// Whether the controller can set it to a position entered.
+    typed: bool,
+    /// Whether the controller keeps it through a restart (MF19).
+    kept: bool,
+}
+
+impl HomeRow<'_> {
+    /// Its Home, in its unit or else in steps, to type or drag to another,
+    /// and a button that sets it to the one entered or, with none entered, to
+    /// where the motor is. Returns which, once it is clicked.
+    fn show(
+        self,
+        ui: &mut egui::Ui,
+        unit: Option<&MotorUnit>,
+        config: &brick_moco::protocol::AxisConfig,
+        at: Option<i64>,
+        placing: bool,
+    ) -> Option<Option<i64>> {
+        let steps = t!("moco-setting-steps");
+        let suffix = unit.map_or(steps.as_str(), |unit| unit.name.as_str());
+        let show = |at: i64| match unit {
+            Some(unit) => format!("{} {suffix}", unit.number(at as f64)),
+            None => format!("{at} {suffix}"),
+        };
+        let hint = if !self.typed {
+            t!("moco-home-older-hint")
+        } else if self.kept {
+            t!("moco-home-hint")
+        } else {
+            t!("moco-home-unkept-hint")
+        };
+        ui.horizontal(|ui| {
+            ui.set_min_height(MOTOR_ROW);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.allocate_ui(Vec2::new(124.0, 22.0), |ui| {
+                ui.set_width(124.0);
+                ui.add(egui::Label::new(t!("moco-home-row")).truncate())
+                    .on_hover_text(&hint);
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().button_padding.y = 2.0;
+                let entered = *self.entered;
+                let reached = entered.is_none_or(|to| (config.min..=config.max).contains(&to));
+                // Not to where it already is.
+                let enabled =
+                    placing && at.is_some() && reached && (entered.is_some() || at != self.home);
+                let (label, name, does) = if entered.is_some() {
+                    let does = t!("moco-home-set-hint");
+                    (t!("moco-position-button"), t!("moco-set-home"), does)
+                } else {
+                    let does = t!("moco-lane-set-home-hint");
+                    (t!("moco-home-here-button"), t!("moco-home-here"), does)
+                };
+                let button = secondary(&label).min_size(Vec2::new(76.0, 26.0));
+                let button = ui.add_enabled(enabled, button);
+                button.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::accesskit::Role::Button, enabled, &name)
+                });
+                let why = if !reached {
+                    let (min, max) = (show(config.min), show(config.max));
+                    t!("moco-home-out-of-reach", min = min, max = max)
+                } else if entered.is_some() {
+                    t!("moco-home-moving")
+                } else {
+                    t!("moco-home-disabled")
+                };
+                let set = button
+                    .on_hover_text(does)
+                    .on_disabled_hover_text(why)
+                    .clicked();
+                if let (true, Some(at)) = (self.typed, at) {
+                    let shown = entered.or(self.home);
+                    // Entered from where the motor is while there is none.
+                    let mut value = shown.unwrap_or(at);
+                    let speed = unit.map_or(1.0, |unit| (unit.scale / 100.0).max(0.25));
+                    let field = egui::DragValue::new(&mut value)
+                        .range(POSITIONS)
+                        .speed(speed);
+                    let field = if shown.is_none() {
+                        field
+                            .custom_formatter(|_, _| t!("moco-ends-unset"))
+                            .custom_parser(move |text| match unit {
+                                Some(unit) => unit.parse(text),
+                                None => text.trim().replace('−', "-").parse().ok(),
+                            })
+                    } else if unit.is_some() {
+                        MotorUnit::field(unit, field)
+                    } else {
+                        field.suffix(format!(" {steps}"))
+                    };
+                    let size = Vec2::new(ui.available_width(), 23.0);
+                    let field = ui.add_sized(size, field);
+                    ui.ctx().accesskit_node_builder(field.id, |node| {
+                        node.set_label(t!("moco-home-row"));
+                    });
+                    if field.changed() {
+                        *self.entered = Some(value).filter(|value| Some(*value) != self.home);
+                    }
+                    field.on_hover_text(&hint);
+                } else {
+                    let value = self.home.map_or_else(|| t!("moco-ends-unset"), show);
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(egui::Label::new(dim(&value)).truncate())
+                            .on_hover_text(&hint);
+                    });
+                }
+                set.then(|| self.entered.take())
+            })
+            .inner
+        })
+        .inner
+    }
+}
+
 /// A row as tall as a setting's: what it is, what it is now, and a button
 /// calibrating it, which `name` tells from the others. Returns whether it
 /// was clicked.
@@ -1044,7 +1196,7 @@ fn calibration_row(
     enabled: bool,
 ) -> bool {
     ui.horizontal(|ui| {
-        ui.set_min_height(36.0);
+        ui.set_min_height(MOTOR_ROW);
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.allocate_ui(Vec2::new(124.0, 22.0), |ui| {
             ui.set_width(124.0);
@@ -1354,7 +1506,7 @@ fn setting_group(
                 setting_label(key)
             };
             ui.horizontal(|ui| {
-                ui.set_min_height(36.0);
+                ui.set_min_height(MOTOR_ROW);
                 ui.spacing_mut().item_spacing.x = 8.0;
                 ui.allocate_ui(Vec2::new(124.0, 22.0), |ui| {
                     ui.set_width(124.0);
