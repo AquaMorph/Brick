@@ -52,6 +52,7 @@ mod capture;
 mod files;
 #[cfg(all(feature = "screenshots", debug_assertions))]
 pub mod icons;
+mod leaving;
 #[cfg(all(feature = "screenshots", debug_assertions))]
 pub mod screenshots;
 #[cfg(any(test, all(feature = "screenshots", debug_assertions)))]
@@ -59,6 +60,7 @@ mod staging;
 
 use capture::*;
 use files::*;
+use leaving::Leaving;
 
 /// How often the program is drawn while a sound effect is heard, to see it
 /// has ended.
@@ -223,6 +225,8 @@ pub struct BrickApp {
     /// The open Settings dialog (F21).
     app_settings: Option<AppSettingsDialog>,
     copy: Option<CopyJob>,
+    /// Closing the program while the MOCO rig is away from Home (MC21).
+    leaving: Option<Leaving>,
     startup: Option<Startup>,
     /// The window title last sent to the window.
     title: String,
@@ -342,6 +346,7 @@ impl BrickApp {
             project_settings: None,
             app_settings: None,
             copy: None,
+            leaving: None,
             startup: None,
             title: String::new(),
             #[cfg(target_os = "macos")]
@@ -452,6 +457,7 @@ impl eframe::App for BrickApp {
     /// A hidden window is not drawn, and the program only runs as it is, so
     /// one a linked pad controls asks to be drawn anyway (CL4).
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.ask_before_closing(ctx);
         let hidden = ctx.input(|i| i.viewport().visible() == Some(false));
         let now = Instant::now();
         if !hidden || !self.pad_drives_hidden(now) {
@@ -804,6 +810,7 @@ impl eframe::App for BrickApp {
         self.show_help(&ctx);
         self.show_project_settings(&ctx);
         self.show_app_settings(&ctx);
+        self.show_leaving(&ctx);
         if let Some(copy) = &self.copy {
             copying(&ctx, &copy.dest);
         }
@@ -1050,6 +1057,7 @@ impl BrickApp {
     /// Whether a dialog is open, which takes the keyboard from the tabs.
     fn dialog_open(&self) -> bool {
         self.dialog.is_some()
+            || self.leaving.is_some()
             || self.help.is_some()
             || self.project_settings.is_some()
             || self.app_settings.is_some()

@@ -118,6 +118,14 @@ Nothing moves again until you click **Resume Rig**. Motors stopped at speed can 
 
 The motors stay powered to hold their load. E-Stop relies on the computer and the USB cable, so also keep a switch within reach that cuts the motors’ power.
 
+## Closing Brick
+
+A controller that restarts assumes its motors are at Home. If any motor with a Home is somewhere else when you close Brick, it asks what to do:
+
+- **Return Home and Close** moves every motor to Home together, then closes Brick. Make sure nothing is in the way.
+- **Close Anyway** closes Brick and leaves the motors where they are.
+- **Cancel** keeps Brick open, and stops the motors if they’re on their way.
+
 ## When you animate
 
 In [Animation](../animation-tab/), the rig moves to the next position after each capture. The badge shows the estimated wait. If the rig can’t reach the target, Brick blocks capture and stops any series in progress.

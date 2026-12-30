@@ -23,6 +23,10 @@ struct TestApp {
     labels: Vec<String>,
     /// Whether the last step asked for the keyboard.
     raised: bool,
+    /// Whether the window is asked to close in the next step.
+    close: bool,
+    /// Whether the window has closed.
+    closed: bool,
     take: TakeId,
     // Dropped after the project and its workers.
     dir: tempfile::TempDir,
@@ -67,6 +71,8 @@ impl TestApp {
             inputs: vec![],
             labels: vec![],
             raised: false,
+            close: false,
+            closed: false,
             take,
             dir,
         };
@@ -98,9 +104,14 @@ impl TestApp {
     /// A step, in which the program has the keyboard if `focused`.
     fn step_with(&mut self, focused: bool, events: Vec<Event>) {
         let ctx = self.app.ctx.clone();
+        let close = std::mem::take(&mut self.close);
         let viewport = egui::ViewportInfo {
             native_pixels_per_point: Some(1.0),
             focused: Some(focused),
+            events: close
+                .then_some(egui::ViewportEvent::Close)
+                .into_iter()
+                .collect(),
             ..Default::default()
         };
         let mut input = egui::RawInput {
@@ -110,13 +121,16 @@ impl TestApp {
         };
         eframe::App::raw_input_hook(&mut self.app, &ctx, &mut input);
         let mut output = ctx.run_ui(input, |ui| {
+            eframe::App::logic(&mut self.app, ui.ctx(), &mut self.frame);
             eframe::App::ui(&mut self.app, ui, &mut self.frame);
         });
         self.drawn = ui_test::drawn(&ctx, &output);
         output.textures_delta.clear();
-        self.raised = output.viewport_output[&egui::ViewportId::ROOT]
-            .commands
-            .contains(&egui::ViewportCommand::Focus);
+        let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+        self.raised = commands.contains(&egui::ViewportCommand::Focus);
+        // As eframe does: the window closes unless the program cancels it.
+        self.closed |= close && !commands.contains(&egui::ViewportCommand::CancelClose);
+        self.close = commands.contains(&egui::ViewportCommand::Close);
         self.inputs.clear();
         self.labels.clear();
         use egui::accesskit::Role;

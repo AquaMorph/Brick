@@ -249,6 +249,10 @@ impl BrickApp {
     /// MC8, MC18). A frame being
     /// captured keeps the rig until the camera is done with it.
     pub(super) fn drive_moco(&mut self) {
+        // It goes Home, and stays there, as the program closes (MC21).
+        if self.leaving.as_ref().is_some_and(Leaving::keeps_rig) {
+            return;
+        }
         let Some(project) = &self.project else {
             return;
         };
