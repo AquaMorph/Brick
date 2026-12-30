@@ -438,30 +438,21 @@ impl Editor {
             return;
         }
         let button = if self.collapsed {
-            ToolButton::icon_text(Icon::Expand, t!("curve-expand"))
+            ToolButton::icon(Icon::Expand, t!("curve-expand"))
         } else {
-            ToolButton::icon_text(Icon::Collapse, t!("curve-collapse"))
+            ToolButton::icon(Icon::Collapse, t!("curve-collapse"))
         };
         let toggle = ui.add(button).clicked();
-        ui.separator();
-        if self.collapsed {
-            let label = match target {
-                Target::Interval { fade, .. }
-                | Target::Selection {
-                    fade, mixed: false, ..
-                } => Some(fade_label(*fade).0),
-                Target::Selection { .. } => Some(t!("curve-mixed")),
-                Target::Empty { .. } => None,
-            };
-            if let Some(label) = label {
-                ui.label(dim(label));
-            }
-        } else if let Target::Interval {
-            values,
-            property,
-            summary,
-            ..
-        } = target
+        if !self.collapsed {
+            ui.separator();
+        }
+        if !self.collapsed
+            && let Target::Interval {
+                values,
+                property,
+                summary,
+                ..
+            } = target
         {
             let changes = changes_value(*values);
             let progress = self.progress || !changes;
