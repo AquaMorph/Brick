@@ -759,7 +759,7 @@ pub(super) fn pose(
     axes.iter()
         .filter_map(|axis| Some((axis, Ready::of(axis, rig)?.at as f32)))
         .map(|(axis, value)| {
-            if axis.clamp(value) != value {
+            if reach::keyable(axis, rig, value) != value {
                 return Err(t!("moco-key-all-outside", name = axis.name.as_str()));
             }
             let fade = moco.key(axis.id, frame).map_or(Fade::default(), |k| k.fade);

@@ -288,7 +288,7 @@ impl MocoTab {
         } else if self.busy {
             Some(t!("moco-set-keyframe-moving"))
         } else {
-            (axis.clamp(now) != now).then(|| t!("moco-set-keyframe-outside"))
+            (reach::keyable(axis, movers.rig, now) != now).then(|| t!("moco-set-keyframe-outside"))
         };
         // Where the keys put it, as the camera or the controller has it.
         let keyed = moco.value(axis.id, frame).is_some_and(|value| {

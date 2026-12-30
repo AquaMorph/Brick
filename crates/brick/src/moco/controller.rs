@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 
 use brick_moco::protocol::{config_requests, valid_name};
 use brick_moco::{Controller, Link, SetupState, Snapshot, settings};
-use brick_project::STEPS;
 use eframe::egui::{Margin, Rect, Sense, Stroke};
 
 use super::units::{PRESETS, convert};
@@ -1624,11 +1623,8 @@ fn motor_items(
                 t!("moco-motor-not-ready")
             });
         if response.clicked() {
-            // The controller's soft limits make the lane, where set.
-            if let Some(config) = config.filter(|c| c.limited()) {
-                let clamp = |steps: i64| (steps as f32).clamp(*STEPS.start(), *STEPS.end());
-                motor.min = clamp(config.min);
-                motor.max = clamp(config.max);
+            if let Some(lane) = config.and_then(reach::suited) {
+                (motor.min, motor.max) = lane.into_inner();
             }
             changes.push(Change::AddAxis(Axis {
                 motor: Some(motor),

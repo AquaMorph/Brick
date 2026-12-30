@@ -596,6 +596,8 @@ fn value_card(
 fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32, movers: Movers<'_>) {
     let unit = MotorUnit::for_axis(axis, movers.rig);
     let range = axis.range();
+    // Typed, it goes past the lane, which then grows to hold it (MC10).
+    let reach = reach::reach(axis, movers.rig);
     let (label, near, far, hint, suffix) = match axis.kind {
         AxisKind::Focus => (
             t!("moco-axis-focus"),
@@ -644,7 +646,7 @@ fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32, movers: Movers<'
             MotorUnit::field(
                 unit.as_ref(),
                 egui::DragValue::new(value)
-                    .range(range.clone())
+                    .range(reach)
                     .max_decimals(0)
                     .speed(0.25)
                     .suffix(suffix),
@@ -658,7 +660,9 @@ fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32, movers: Movers<'
         .rig
         .current(axis, movers.cameras)
         .filter(|_| movers.rig.reachable(axis, movers.cameras));
-    let response = position_slider(ui, value, range, now)
+    // Past the lane until it is let go of, when the lane grows to hold it.
+    let rail = range.start().min(*value)..=range.end().max(*value);
+    let response = position_slider(ui, value, rail, now)
         .interact(Sense::click())
         .on_hover_text(if now.is_some() {
             format!("{}\n{}", t!("moco-value-hint"), t!("moco-value-now-hint"))
@@ -674,7 +678,7 @@ fn value_field(ui: &mut egui::Ui, axis: &Axis, value: &mut f32, movers: Movers<'
             ui.label(dim(far).size(11.0));
         });
     });
-    *value = axis.clamp(*value);
+    *value = reach::keyable(axis, movers.rig, *value);
 }
 
 /// A motor's controller, which of its axes it is, and the steps its lane
