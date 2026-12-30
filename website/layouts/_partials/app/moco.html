@@ -28,7 +28,7 @@
   <div class="hscroll"><i style="width: 58%"></i></div>
 </div>
 <div class="side moco-side">
-  <span class="caps">Live view</span>
+  <div class="row"><span class="caps">Live view</span><span class="grow"></span><span class="field enlarge">Enlarge</span></div>
   <div class="preview"><img src="{{ .moon }}" alt="" loading="lazy" decoding="async" data-focus></div>
   <div class="row rig-state"><i></i><span>Rig idle</span></div>
   <hr>
@@ -47,6 +47,7 @@
 <div class="bottom">
   <span class="timecode" data-timecode>00:00:00:09</span><span class="dim frame-of" data-frame-of="16">Frame 10 of 16</span>
   {{ partial "app/transport.html" true }}
+  <span class="btn brick follow">{{ partial "icon.html" "target" }}Rig follows</span>
   <span class="btn plain rig">{{ partial "icon.html" "moco-rig" }}Move Rig Here</span>
   <span class="btn plain rig">{{ partial "icon.html" "film" }}Record Preview</span>
   <span class="undo">{{ partial "icon.html" "undo" }}{{ partial "icon.html" "redo" }}</span>

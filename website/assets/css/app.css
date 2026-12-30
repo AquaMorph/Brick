@@ -1303,7 +1303,7 @@
 .app .fades svg { width: 26px; height: 26px; fill: none; stroke: var(--dim); stroke-width: 1.2; }
 .panel-moco .rig { font-size: 13px; }
 .panel-moco .bottom .rig { padding: 0; }
-.panel-moco .bottom .transport + .rig { margin-left: auto; }
+.panel-moco .follow { margin-left: auto; height: 28px; padding: 0 12px; font-size: 13px; }
 .panel-moco .undo { margin-left: 16px; }
 
 /* Animation */
