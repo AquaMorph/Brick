@@ -1215,6 +1215,12 @@ impl MocoTab {
                 }
                 return;
             }
+            Command::MocoMoveRig => {
+                if movable(axes, moco, movers) && !self.previewing() {
+                    self.send_rig();
+                }
+                return;
+            }
             Command::MocoAddKey => {
                 if let Some(axis) = self.target_axis(axes) {
                     changes.push(self.new_key(axis, moco, movers));
@@ -1236,6 +1242,12 @@ impl MocoTab {
             _ => return,
         };
         self.seek(to, moco);
+    }
+
+    /// Asks for the rig to go to the playhead's frame (MC5).
+    fn send_rig(&mut self) {
+        self.timeline.playing = None;
+        self.move_rig = true;
     }
 
     /// Moves the selected key `steps` frames later, or earlier, passing over
@@ -1372,10 +1384,7 @@ impl MocoTab {
         movers: Movers<'_>,
     ) {
         let playhead = self.timeline.playhead;
-        // Moving the rig needs an axis it can move.
-        let movable = axes.iter().any(|axis| {
-            !moco.keys(axis.id).is_empty() && movers.rig.reachable(axis, movers.cameras)
-        });
+        let movable = movable(axes, moco, movers);
         let refused = record_refused(axes, moco, movers);
         let end = span.end();
         let from = if playhead + 1 >= end { 0 } else { playhead };
@@ -1422,12 +1431,15 @@ impl MocoTab {
                         movable && !taking,
                         ToolButton::icon_text(Icon::MocoRig, t!("moco-move-rig")),
                     )
-                    .on_hover_text(t!("moco-move-rig-hint"))
+                    .on_hover_text(keymap::hint(
+                        ui.ctx(),
+                        Command::MocoMoveRig,
+                        t!("moco-move-rig-hint"),
+                    ))
                     .on_disabled_hover_text(t!("moco-rig-disabled"))
                     .clicked()
                 {
-                    tab.timeline.playing = None;
-                    tab.move_rig = true;
+                    tab.send_rig();
                 }
             },
             |tab, ui| tab.transport(ui, span, axes, moco),
@@ -1533,6 +1545,12 @@ fn edits_keys(command: Command) -> bool {
             | Command::MocoIncrease
             | Command::MocoDecrease
     )
+}
+
+/// Whether the rig can be sent anywhere: an axis it can move is keyed.
+fn movable(axes: &[Axis], moco: &ShotMoco, movers: Movers<'_>) -> bool {
+    axes.iter()
+        .any(|a| !moco.keys(a.id).is_empty() && movers.rig.reachable(a, movers.cameras))
 }
 
 /// Why the move cannot be recorded, if it cannot: there is no live view,

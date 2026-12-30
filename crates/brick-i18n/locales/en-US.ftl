@@ -539,6 +539,7 @@ shortcut-moco-later = Move the selected key a frame later
 shortcut-moco-lane-above = Select the axis above
 shortcut-moco-lane-below = Select the axis below
 shortcut-moco-add-key = Add a key for the selected axis at the playhead
+shortcut-moco-move-rig = Move the rig to the playhead's frame
 shortcut-moco-deselect = Cancel a drag, or deselect the key
 
 ## The title card of About Brick and the project picker (F16, P2)

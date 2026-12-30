@@ -190,6 +190,8 @@ pub enum Command {
     MocoAddKey,
     /// Key every motor where it is, at the playhead (MC14).
     MocoKeyAll,
+    /// Send the rig to the playhead's frame (MC5).
+    MocoMoveRig,
     /// Adjust the timeline position by one whole step (MC4).
     MocoIncrease,
     MocoDecrease,
@@ -281,7 +283,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 133] = [
+    pub const ALL: [Command; 134] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -353,6 +355,7 @@ impl Command {
         Command::MocoRedo,
         Command::MocoAddKey,
         Command::MocoKeyAll,
+        Command::MocoMoveRig,
         Command::MocoIncrease,
         Command::MocoDecrease,
         Command::MocoEarlier,
@@ -473,6 +476,7 @@ impl Command {
             | Command::MocoRedo
             | Command::MocoAddKey
             | Command::MocoKeyAll
+            | Command::MocoMoveRig
             | Command::MocoIncrease
             | Command::MocoDecrease
             | Command::MocoEarlier
@@ -555,6 +559,7 @@ impl Command {
             Command::MocoDecrease => t!("shortcut-moco-decrease"),
             Command::MocoAddKey => t!("shortcut-moco-add-key"),
             Command::MocoKeyAll => t!("moco-key-all-hint"),
+            Command::MocoMoveRig => t!("shortcut-moco-move-rig"),
             Command::MocoEarlier => t!("shortcut-moco-earlier"),
             Command::MocoLater => t!("shortcut-moco-later"),
             Command::MocoRemove => t!("remove-key-hint"),
@@ -691,6 +696,7 @@ impl Command {
             Command::MocoDecrease => "moco-decrease",
             Command::MocoAddKey => "moco-add-key",
             Command::MocoKeyAll => "moco-key-all",
+            Command::MocoMoveRig => "moco-move-rig",
             Command::MocoEarlier => "moco-earlier",
             Command::MocoLater => "moco-later",
             Command::MocoRemove => "moco-remove-key",
@@ -893,7 +899,7 @@ impl Command {
             | Command::LightingRemove
             | Command::MocoRemove => vec![key(Key::Delete)],
             Command::RemovePrevious => vec![key(Key::Backspace)],
-            Command::Replace => vec![key(Key::R)],
+            Command::Replace | Command::MocoMoveRig => vec![key(Key::R)],
             Command::AudioEarlier | Command::LightingEarlier | Command::MocoEarlier => {
                 vec![key(Key::ArrowLeft).with_alt()]
             }
