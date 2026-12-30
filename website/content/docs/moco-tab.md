@@ -78,6 +78,7 @@ Click between two keys, or select a key and pick **In** or **Out** on the **Curv
 
 Scrubbing leaves the rig in place. Check live view and the current position in the details panel.
 
+- Click the live view picture or **Enlarge** to see it larger, and click again to shrink it. Drag the left edge of the panel for any other size.
 - **Move Rig Here** sends the rig to the position at the playhead. Wait for the panel to confirm it has settled.
 - **Record Move** above the lanes records just the interval between the two displayed keys, including both ends. This moves all keyed axes together and requires live view.
 - **Record Preview** starts at the playhead and runs to the end of the shot, or from the beginning if you’re at or past the last frame. Brick moves the rig, waits for it to settle, and saves a live view preview for each frame. It then plays the move at the project frame rate. Scrub to inspect individual previews.

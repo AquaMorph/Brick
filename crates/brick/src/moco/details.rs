@@ -22,7 +22,7 @@ use brick_project::{MOTORS, SETTLE_TIMES, STEPS};
 
 /// The most of the details' height the monitor takes, so the timeline and
 /// the keys stay the tab's focus (MC3).
-const MONITOR_SHARE: f32 = 0.36;
+const MONITOR_SHARE: f32 = 0.48;
 
 /// Size of the dial beside the selected axis's name.
 const HEADER_DIAL: f32 = 44.0;
@@ -32,7 +32,9 @@ pub(super) const GRID_GAP: f32 = 4.0;
 
 impl MocoTab {
     /// The monitor and where the rig is, above the selected axis and its
-    /// key, or where it is at the playhead (MC3-MC5).
+    /// key, or where it is at the playhead (MC3-MC5). `widths` are how wide
+    /// the details are and the widest they get to show live view large.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn details(
         &mut self,
         ui: &mut egui::Ui,
@@ -41,8 +43,9 @@ impl MocoTab {
         cameras: &mut Cameras,
         rig: &mut Rig,
         changes: &mut Vec<Change>,
+        widths: (u16, u16),
     ) {
-        self.monitor(ui, cameras);
+        self.monitor(ui, cameras, widths);
         ui.add_space(4.0);
         let points = Points::of(axes, rig);
         self.busy = self.rig_status(ui, &points, rig);
@@ -117,8 +120,10 @@ impl MocoTab {
     }
 
     /// Live view, framed in brick red (U6), or the frame the preview took
-    /// at the playhead, small at the top of the details (MC3, MC6).
-    fn monitor(&mut self, ui: &mut egui::Ui, cameras: &mut Cameras) {
+    /// at the playhead, at the top of the details (MC3, MC6). Enlarge, or a
+    /// click on it, makes the details wide enough to show it large, and
+    /// Shrink as they were again.
+    fn monitor(&mut self, ui: &mut egui::Ui, cameras: &mut Cameras, (now, most): (u16, u16)) {
         let ctx = ui.ctx().clone();
         let live = cameras.live_texture(&ctx).cloned();
         let playhead = self.timeline.playhead;
@@ -134,29 +139,56 @@ impl MocoTab {
                 .and_then(|preview| preview.texture(&ctx, playhead))
                 .cloned()
         };
+        let shown = previewed.as_ref().or(live.as_ref());
+        let aspect = shown.map_or(3.0 / 2.0, eframe::egui::TextureHandle::aspect_ratio);
+        // As wide as the picture can be at the height it is given, so none
+        // of the timeline's room goes to the sides of it.
+        let height = ui.available_height() * MONITOR_SHARE;
+        let large = height * aspect + panel_frame().total_margin().sum().x;
+        let large = large.min(f32::from(most)).max(LARGE_LEAST).round() as u16;
+        let enlarged = now.saturating_add(1) >= large;
+        let resize = if enlarged {
+            t!("moco-monitor-smaller")
+        } else {
+            t!("moco-monitor-larger")
+        };
+        let mut clicked = false;
         ui.horizontal(|ui| {
             ui.label(section_title(&if previewed.is_some() {
                 t!("moco-monitor-preview", frame = playhead + 1)
             } else {
                 t!("live-view")
             }));
-            if let Some((from, end)) = self.recorded() {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        dim(t!("moco-recorded-range", first = from + 1, last = end)).size(12.0),
-                    );
-                });
-            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let button = egui::Button::new(RichText::new(&resize).size(12.0)).small();
+                clicked = ui
+                    .add(button)
+                    .on_hover_text(t!("moco-monitor-hint"))
+                    .clicked();
+                if let Some((from, end)) = self.recorded() {
+                    let range = dim(t!("moco-recorded-range", first = from + 1, last = end));
+                    ui.add(egui::Label::new(range.size(12.0)).truncate());
+                }
+            });
         });
         ui.add_space(4.0);
-        let shown = previewed.as_ref().or(live.as_ref());
-        let aspect = shown.map_or(3.0 / 2.0, eframe::egui::TextureHandle::aspect_ratio);
-        let size = preview_size(
-            ui.available_width(),
-            aspect,
-            ui.available_height() * MONITOR_SHARE,
-        );
-        let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+        let size = preview_size(ui.available_width(), aspect, height);
+        let (area, response) = ui.allocate_exact_size(size, Sense::click());
+        let cursor = if enlarged {
+            egui::CursorIcon::ZoomOut
+        } else {
+            egui::CursorIcon::ZoomIn
+        };
+        if response.on_hover_cursor(cursor).clicked() || clicked {
+            let usual = Remembered::default().details_width;
+            self.widen = Some(if enlarged {
+                self.narrow.take().unwrap_or(usual)
+            } else {
+                self.narrow = Some(now);
+                large
+            });
+            ui.ctx().request_repaint();
+        }
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, theme::surface());
         if let Some(texture) = &previewed {
