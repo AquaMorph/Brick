@@ -238,6 +238,8 @@ void info(const Request& request) {
   out.fieldUnsigned(TEXT("rate"), stepper::kMaxRate);
   out.fieldUnsigned(TEXT("line"), kLineLength);
   if (settings::hasPoints()) out.fieldUnsigned(TEXT("points"), 1);
+  // Not a higher `points`, which hosts from before sethome look for as 1.
+  out.fieldUnsigned(TEXT("sethome"), 1);
   out.field(TEXT("name"), settings::current.controller.name);
   out.finish();
 }
@@ -254,30 +256,59 @@ void status(const Request& request) {
   out.finish();
 }
 
-// home with no arguments reads the saved targets. A 1 selects an axis.
-void home(const Request& request) {
-  if (request.count > 0) {
-    Mask mask;
-    int32_t values[board::kAxes];
-    if (!axisValues(request, mask, values, nullptr) || !axesRun(request, mask) ||
-        !idle(request)) return;
-    for (uint8_t axis = 0; axis < board::kAxes; ++axis) {
-      if ((mask & bit(axis)) && values[axis] != 1) {
-        failWith(request, TEXT("arg"), TEXT("home needs axis=1"));
-        return;
-      }
-    }
-    for (uint8_t axis = 0; axis < board::kAxes; ++axis) {
-      if (mask & bit(axis)) settings::setHome(axis);
-    }
-    settings::saveReferences();
-  }
+// Where every axis with a Home has it, in answer to home and sethome.
+void homes(const Request& request) {
   reply(request);
   for (uint8_t axis = 0; axis < board::kAxes; ++axis) {
     int32_t value;
     if (settings::home(axis, value)) out.axis(axis, value);
   }
   out.finish();
+}
+
+// Whether every position in `mask` is one an axis can be at. Replies with
+// the error when not.
+bool inTravel(const Request& request, Mask mask, const int32_t* values) {
+  for (uint8_t axis = 0; axis < board::kAxes; axis++) {
+    if ((mask & bit(axis)) != 0 &&
+        (values[axis] < -settings::kTravel || values[axis] > settings::kTravel)) {
+      failAxis(request, TEXT("range"), axis, TEXT("position is past 1000000000 either way"));
+      return false;
+    }
+  }
+  return true;
+}
+
+// home: reads each Home, or with axis=1 sets it to where the axis is.
+// sethome, which is `typed`: sets it to a position, without moving (MF19).
+void home(const Request& request, bool typed) {
+  if (request.count > 0 || typed) {
+    Mask mask;
+    int32_t values[board::kAxes];
+    if (!axisValues(request, mask, values, nullptr) || !axesRun(request, mask)) return;
+    if (mask == 0) {
+      failWith(request, TEXT("arg"), TEXT("sethome needs axis=position"));
+      return;
+    }
+    if (!idle(request)) return;
+    if (typed) {
+      if (!inTravel(request, mask, values)) return;
+    } else {
+      for (uint8_t axis = 0; axis < board::kAxes; ++axis) {
+        if (!(mask & bit(axis))) continue;
+        if (values[axis] != 1) {
+          failWith(request, TEXT("arg"), TEXT("home needs axis=1"));
+          return;
+        }
+        values[axis] = stepper::position(axis);
+      }
+    }
+    for (uint8_t axis = 0; axis < board::kAxes; ++axis) {
+      if (mask & bit(axis)) settings::setHome(axis, values[axis]);
+    }
+    settings::saveReferences();
+  }
+  homes(request);
 }
 
 // pos: where each axis is, or says where axes are without moving them
@@ -290,13 +321,7 @@ void pos(const Request& request) {
         !idle(request)) {
       return;
     }
-    for (uint8_t axis = 0; axis < board::kAxes; axis++) {
-      if ((mask & bit(axis)) != 0 &&
-          (values[axis] < -settings::kTravel || values[axis] > settings::kTravel)) {
-        failAxis(request, TEXT("range"), axis, TEXT("position is past 1000000000 either way"));
-        return;
-      }
-    }
+    if (!inTravel(request, mask, values)) return;
     for (uint8_t axis = 0; axis < board::kAxes; axis++) {
       if ((mask & bit(axis)) != 0) {
         settings::rebase(axis, values[axis]);
@@ -743,7 +768,7 @@ void defaults(const Request& request) {
 // help: the commands, for someone typing at a serial monitor.
 void help(const Request& request) {
   reply(request);
-  out.word(TEXT("info status pos home move jog stop halt enable config save defaults help"));
+  out.word(TEXT("info status pos home sethome move jog stop halt enable config save defaults help"));
   out.finish();
 }
 
@@ -756,7 +781,9 @@ void dispatch(const Request& request) {
   } else if (same(verb, TEXT("pos"))) {
     pos(request);
   } else if (same(verb, TEXT("home"))) {
-    home(request);
+    home(request, false);
+  } else if (same(verb, TEXT("sethome"))) {
+    home(request, true);
   } else if (same(verb, TEXT("move"))) {
     move(request);
   } else if (same(verb, TEXT("jog"))) {

@@ -119,7 +119,7 @@ Open a serial monitor at 115200 baud. Each line you send is a request, and each 
 ```text
 ! ready brick-moco proto=1 fw=2026.11.0 board=native axes=8 config=defaults
 info
-ok brick-moco proto=1 fw=2026.11.0 board=native axes=8 rate=9800 line=120 points=1 name=-
+ok brick-moco proto=1 fw=2026.11.0 board=native axes=8 rate=9800 line=120 points=1 sethome=1 name=-
 config 1 speed=4000 accel=8000 scale=17.7778 unit=deg name=pan
 ok axis=1 driver=stepdir ready=1 step=2 dir=3 en=- steplow=0 reverse=0 enhigh=0 speed=4000 accel=8000 min=-1000000000 max=1000000000 scale=17.7778 unit=deg name=pan settle=0 backlash=0 small=- large=-
 #2 move 1=3200 2=-1600
@@ -148,6 +148,7 @@ err unknown no command fly
 | `status` | Says what the rig is doing and where each axis is (MF5). |
 | `pos`, `pos 1=0 2=0` | Says where the axes are, or tells the firmware where they are without moving them (MF5). |
 | `home`, `home 1=1 2=1` | Reads Home or sets the selected axes’ current positions as Home (MF19). |
+| `sethome 1=3200` | Sets Home to positions in steps, without moving there (MF19). |
 | `move 1=3200 2=-1600 t=5000` | Moves axes to positions in steps, arriving together, taking at least `t` milliseconds (MF7). |
 | `jog 1=500 2=-200` | Runs axes at speeds in steps a second, until given 0 or not renewed within the jog time (MF8). |
 | `stop` | Slows everything to a stop (MF9). |
