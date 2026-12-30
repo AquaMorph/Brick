@@ -48,7 +48,7 @@ impl MocoTab {
         self.monitor(ui, cameras, widths);
         ui.add_space(4.0);
         let points = Points::of(axes, rig);
-        self.busy = self.rig_status(ui, &points, rig);
+        self.busy = self.rig_status(ui, axes, &points, rig);
         self.points(ui, &points, rig);
         ui.add_space(6.0);
         ui.separator();
@@ -211,7 +211,13 @@ impl MocoTab {
     /// else looping the preview once there is one, and a band under it for
     /// how far along it is (MC5, MC6, MC9). Returns whether motors have been
     /// moving for long enough to show it.
-    fn rig_status(&mut self, ui: &mut egui::Ui, points: &Points, rig: &mut Rig) -> bool {
+    fn rig_status(
+        &mut self,
+        ui: &mut egui::Ui,
+        axes: &[Axis],
+        points: &Points,
+        rig: &mut Rig,
+    ) -> bool {
         let taking = self.preview.as_ref().filter(|preview| preview.taking());
         // A single step is over in a blink, so what shows only while the rig
         // moves fades in rather than flashing with every step.
@@ -223,6 +229,7 @@ impl MocoTab {
         let busy = points.moving && shown >= 1.0;
         let mut detail = None;
         let mut progress = None;
+        let mut why = None;
         let status = rig.status();
         let (state, text) = if let Some(preview) = taking {
             let (taken, of) = preview.progress();
@@ -251,6 +258,15 @@ impl MocoTab {
                             frame = frame,
                             seconds = format!("{:.1}", left.as_secs_f32())
                         ),
+                    )
+                }
+                (Status::InPosition, Some(frame)) if !rig.left_out().is_empty() => {
+                    let left = axes.iter().filter(|a| rig.left_out().contains(&a.id));
+                    let names: Vec<&str> = left.map(|a| a.name.as_str()).collect();
+                    why = Some(t!("moco-rig-left-out-hint"));
+                    (
+                        Dot::Full,
+                        t!("moco-rig-left-out", frame = frame, names = names.join(", ")),
                     )
                 }
                 (Status::InPosition, Some(frame)) => {
@@ -285,13 +301,18 @@ impl MocoTab {
                             .clicked()
                         {
                             rig.stop();
+                            self.follow.halt();
                         }
                     });
                 } else {
                     self.loop_button(ui);
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(egui::Label::new(RichText::new(text).size(13.0)).truncate());
+                    let line = egui::Label::new(RichText::new(text).size(13.0)).truncate();
+                    let line = ui.add(line);
+                    if let Some(why) = why {
+                        line.on_hover_text(why);
+                    }
                 });
             });
         });

@@ -28,6 +28,7 @@ use brick_project::{
 mod controller;
 mod details;
 mod ends;
+mod follow;
 mod jog;
 mod lane;
 mod lane_controls;
@@ -41,6 +42,7 @@ pub use brick_moco::{Rig, RigStatus};
 
 use controller::add_motor_menu;
 use ends::Ends;
+use follow::Follow;
 use jog::Jog;
 use lane::Drag;
 use lane_controls::Ask;
@@ -73,6 +75,8 @@ pub struct Remembered {
     pub details_width: u16,
     /// The height of every lane, within [`LANE_HEIGHTS`].
     pub lane_height: u16,
+    /// Whether the rig follows changes to the keys (MC18).
+    pub follow: bool,
     /// What the panel beside the details shows: the X-sheet (AT48) or
     /// the notes (DT16).
     pub side: Sidebar,
@@ -83,6 +87,7 @@ impl Default for Remembered {
         Self {
             details_width: 320,
             lane_height: 72,
+            follow: true,
             side: Sidebar::None,
         }
     }
@@ -327,6 +332,11 @@ pub struct MocoTab {
     preview: Option<Preview>,
     /// Asked to send the rig to the playhead's frame (MC5).
     move_rig: bool,
+    /// The rig following changes to the keys (MC18).
+    follow: Follow,
+    /// Whether a frame is being captured, or waits to be, which keeps the
+    /// rig (MC8).
+    capturing: bool,
     /// The width the details are to take, and the one they had before live
     /// view was made large (MC3).
     widen: Option<u16>,
@@ -372,6 +382,8 @@ impl Default for MocoTab {
             known_axes: Vec::new(),
             preview: None,
             move_rig: false,
+            follow: Follow::default(),
+            capturing: false,
             widen: None,
             narrow: None,
             removing: None,
@@ -407,9 +419,16 @@ impl MocoTab {
         self.lane_drag = None;
         self.jog = self.jog.fresh();
         self.move_rig = false;
+        self.follow.halt();
         if let Some(preview) = &mut self.preview {
             preview.stop();
         }
+    }
+
+    /// Says whether a frame is being captured or waits to be, on whatever
+    /// tab, so changing keys leaves the rig to it (MC8, MC18).
+    pub fn set_capturing(&mut self, capturing: bool) {
+        self.capturing = capturing;
     }
 
     /// Whether a preview is taking its frames (MC6).
@@ -508,6 +527,7 @@ impl MocoTab {
                 zeros: std::mem::take(&mut self.zeros),
                 ends: std::mem::take(&mut self.ends),
                 keeping: std::mem::take(&mut self.keeping),
+                capturing: self.capturing,
                 narrow: self.narrow,
                 ..Self::default()
             };
@@ -526,6 +546,7 @@ impl MocoTab {
             remembered.lane_height = lane_height_of(height, LANE_HEIGHTS);
         }
         self.lane_height = self.resizing.unwrap_or(f32::from(remembered.lane_height));
+        self.follow.on = remembered.follow;
         self.catch_up(project, id);
         // Undo and redo first, so the tab shows what they leave.
         let mut commands = std::mem::take(&mut self.commands);
@@ -651,7 +672,8 @@ impl MocoTab {
             .frame(transport_frame())
             .show(ui, |ui| {
                 let movers = Movers { cameras, rig };
-                self.transport_bar(ui, fps, span, &axes, &moco, movers);
+                let follow = &mut remembered.follow;
+                self.transport_bar(ui, fps, span, &axes, &moco, movers, follow);
             });
         // The X-sheet at the right of the details, above the transport bar
         // as on the Animation tab, its frame numbers moving the playhead
@@ -743,7 +765,7 @@ impl MocoTab {
                     self.lanes(ui, &saved, &moco, &axes, movers, fps, span, &mut changes);
                 }
             });
-        self.carry_out(ui.ctx(), cameras, rig);
+        self.carry_out(ui.ctx(), &axes, cameras, rig);
         self.confirm_removal(ui.ctx(), project, &mut changes);
 
         // The rig goes to the playhead's frame when asked, and a preview
@@ -768,6 +790,7 @@ impl MocoTab {
         if std::mem::take(&mut self.move_rig) {
             rig.retry();
             rig.move_to(cameras, &axes, &moco, self.playhead_frame());
+            self.follow.settle();
         }
         // Stopping the rig stops the preview moving it.
         if rig.stopped()
@@ -827,8 +850,13 @@ impl MocoTab {
         {
             changes.insert(0, held.put());
         }
+        let stay = Self::note_keyed(&changes, rig);
         self.fit_lanes(project, rig, &changes, errors);
         self.apply(project, id, changes, errors);
+        if let Some(shot) = project.shot(id) {
+            let shown = self.holding(shot.moco());
+            self.follow_keys(ui.ctx(), project.axes(), shown, stay, cameras, rig);
+        }
     }
 
     /// A key owns the move to the next key. With no key selected, edit
@@ -1372,8 +1400,10 @@ impl MocoTab {
 
     /// The bar under the timeline, laid out as the Lighting tab's (LT9):
     /// the playhead's position, the transport controls with the play button
-    /// in the center of the window, and at the right moving the rig to the
-    /// playhead, previewing the move, and undo and redo (MC5-MC7).
+    /// in the center of the window, and at the right whether the rig follows
+    /// the keys, moving it to the playhead, previewing the move, and undo and
+    /// redo (MC5-MC7, MC18).
+    #[allow(clippy::too_many_arguments)]
     fn transport_bar(
         &mut self,
         ui: &mut egui::Ui,
@@ -1382,6 +1412,7 @@ impl MocoTab {
         axes: &[Axis],
         moco: &ShotMoco,
         movers: Movers<'_>,
+        follow: &mut bool,
     ) {
         let playhead = self.timeline.playhead;
         let movable = movable(axes, moco, movers);
@@ -1440,6 +1471,15 @@ impl MocoTab {
                     .clicked()
                 {
                     tab.send_rig();
+                }
+                let hint = if *follow {
+                    t!("moco-follow-on-hint")
+                } else {
+                    t!("moco-follow-off-hint")
+                };
+                let button = ToolButton::icon_text(Icon::Target, t!("moco-follow")).toggle(*follow);
+                if ui.add(button).on_hover_text(hint).clicked() {
+                    *follow = !*follow;
                 }
             },
             |tab, ui| tab.transport(ui, span, axes, moco),

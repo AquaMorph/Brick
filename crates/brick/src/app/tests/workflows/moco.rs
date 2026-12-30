@@ -683,10 +683,19 @@ fn record_only_the_selected_move() {
     t.ok();
 }
 
+/// Turns the rig following changes to the keys on or off (MC18).
+fn follow(t: &mut TestApp, on: bool) {
+    let mut remembered = t.app.settings.moco();
+    remembered.follow = on;
+    t.app.settings.set_moco(remembered).unwrap();
+}
+
+/// MC4, MC18: with Rig follows off, changing keys leaves the rig alone.
 #[test]
 fn fine_adjustments_edit_the_timeline_without_driving_focus() {
     let (mut t, _) = connected();
     let axis = pull(&mut t, 0.0);
+    follow(&mut t, false);
     let shot = t.take.shot_id();
     let key = |t: &TestApp, frame| {
         t.project()
@@ -719,6 +728,147 @@ fn fine_adjustments_edit_the_timeline_without_driving_focus() {
     assert!(t.button("+").disabled);
     assert_eq!(t.app.rig.frame(), None);
     assert_eq!(focus(&t), Some("50%"));
+    t.ok();
+}
+
+/// MC18: changing keys moves the rig to the playhead's frame, so live view
+/// shows it, as undoing does. Scrubbing, playing, and adding a key there do
+/// not, and nothing does while it is off.
+#[test]
+fn the_rig_follows_changes_to_the_keys() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 0.0);
+    let still = |t: &mut TestApp, at: &str| {
+        for _ in 0..15 {
+            t.step(vec![]);
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(focus(t), Some(at));
+    };
+    let goes = |t: &mut TestApp, at: &'static str| {
+        t.until(at, move |a| {
+            a.cameras.settings().get(Setting::Focus) == Some(at)
+        });
+    };
+    t.tab(Tab::Moco);
+    t.press(Key::ArrowRight);
+    t.press(Key::K);
+    t.press(Key::End);
+    t.press(Key::Home);
+    t.press(Key::Space);
+    still(&mut t, "50%");
+    assert_eq!(
+        t.app.rig.frame(),
+        None,
+        "scrubbing and playing move nothing"
+    );
+    t.press(Key::Home);
+
+    // An arrow held drives the lens before it is let go.
+    let up = |pressed, repeat| Event::Key {
+        key: Key::ArrowUp,
+        physical_key: Some(Key::ArrowUp),
+        pressed,
+        repeat,
+        modifiers: Modifiers::NONE,
+    };
+    t.step(vec![up(true, false)]);
+    for _ in 0..19 {
+        t.step(vec![up(true, true)]);
+    }
+    goes(&mut t, "20%");
+    let shot = t.take.shot_id();
+    let value = |t: &TestApp| {
+        let moco = t.project().shot(shot).unwrap().moco();
+        moco.key(axis, 1).unwrap().value
+    };
+    assert_eq!(value(&t), 0.0, "nothing is saved while it is held");
+    t.step(vec![up(false, false)]);
+    assert_eq!(t.app.rig.frame(), Some(1));
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    goes(&mut t, "0%");
+    t.shortcut(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    goes(&mut t, "20%");
+
+    // Off, it stays, and turning it on again moves nothing by itself.
+    t.click("Rig follows");
+    assert!(!t.app.settings.moco().follow);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    still(&mut t, "20%");
+    t.click("Rig follows");
+    still(&mut t, "20%");
+    assert!(t.app.settings.moco().follow);
+
+    // The shortcut sends it to the playhead whether it follows or not.
+    t.press(Key::End);
+    t.press(Key::R);
+    goes(&mut t, "100%");
+    t.ok();
+}
+
+/// MC18: a focus the camera refuses as the rig follows the keys is said
+/// where the tab says where the rig is, not in an error for every change.
+#[test]
+fn a_refused_focus_is_no_error_while_following() {
+    let (mut t, _) = opened(Lens {
+        refuses: true,
+        ..Lens::default()
+    });
+    pull(&mut t, 0.0);
+    t.until("the focus refused", |a| a.rig.blocked().is_some());
+    t.app.errors.clear();
+    t.tab(Tab::Moco);
+    for _ in 0..8 {
+        t.press(Key::ArrowUp);
+        t.step(vec![]);
+        thread::sleep(Duration::from_millis(20));
+    }
+    t.until("the focus refused", |a| a.rig.blocked().is_some());
+    assert!(t.app.errors.is_empty(), "{:?}", t.app.errors);
+}
+
+/// MC18, MC8: a frame being captured keeps the rig, and a key changed
+/// meanwhile is followed only once it is taken.
+#[test]
+fn a_capture_keeps_the_rig_from_following() {
+    let (mut t, lens) = connected();
+    let axis = pull(&mut t, 0.0);
+    t.until("the first frame's focus", |a| {
+        a.cameras.settings().get(Setting::Focus) == Some("0%")
+    });
+    // The next frame waits for the rig, at 50%.
+    t.capture();
+    settle(&mut t, axis, 30.0);
+    t.press(Key::Enter);
+    t.step(vec![]);
+    assert!(t.app.held_capture.is_some());
+    t.app.tab = Tab::Moco;
+    t.step(vec![]);
+    let up = |pressed, repeat| Event::Key {
+        key: Key::ArrowUp,
+        physical_key: Some(Key::ArrowUp),
+        pressed,
+        repeat,
+        modifiers: Modifiers::NONE,
+    };
+    t.step(vec![up(true, false)]);
+    for _ in 0..19 {
+        t.step(vec![up(true, true)]);
+    }
+    t.step(vec![up(false, false)]);
+    // The capture goes by the keys as they are now, not by the playhead's
+    // frame.
+    assert!(t.app.held_capture.is_some());
+    assert_eq!(focus(&t), Some("60%"));
+    settle(&mut t, axis, 0.0);
+    t.until("the frame taken", |a| {
+        a.held_capture.is_none() && a.pending.capture.is_none()
+    });
+    let captured = lens.captured.lock().unwrap().clone();
+    assert_eq!(captured.last().map(String::as_str), Some("60%"));
+    t.until("the rig to follow", |a| {
+        a.cameras.settings().get(Setting::Focus) == Some("20%")
+    });
     t.ok();
 }
 
