@@ -21,6 +21,8 @@ pub(super) struct Preset {
     jogs: [f64; 4],
     /// The distance picked until another is.
     usual: f64,
+    /// The decimals its positions show, as many as the shortest distance.
+    decimals: usize,
 }
 
 pub(super) const PRESETS: [Preset; 5] = [
@@ -30,6 +32,7 @@ pub(super) const PRESETS: [Preset; 5] = [
         size: 1.0,
         jogs: [0.1, 1.0, 10.0, 50.0],
         usual: 1.0,
+        decimals: 1,
     },
     Preset {
         name: "cm",
@@ -37,6 +40,7 @@ pub(super) const PRESETS: [Preset; 5] = [
         size: 10.0,
         jogs: [0.01, 0.1, 1.0, 5.0],
         usual: 0.1,
+        decimals: 2,
     },
     Preset {
         name: "in",
@@ -44,6 +48,7 @@ pub(super) const PRESETS: [Preset; 5] = [
         size: 25.4,
         jogs: [0.01, 0.1, 1.0, 5.0],
         usual: 0.1,
+        decimals: 2,
     },
     Preset {
         name: "deg",
@@ -51,6 +56,7 @@ pub(super) const PRESETS: [Preset; 5] = [
         size: 1.0,
         jogs: [0.1, 1.0, 10.0, 50.0],
         usual: 1.0,
+        decimals: 1,
     },
     Preset {
         name: "rev",
@@ -58,6 +64,7 @@ pub(super) const PRESETS: [Preset; 5] = [
         size: 360.0,
         jogs: [0.01, 0.1, 0.5, 1.0],
         usual: 0.01,
+        decimals: 2,
     },
 ];
 
@@ -107,6 +114,27 @@ pub(super) fn convert(scale: &str, from: &str, to: &str) -> Option<String> {
     })
 }
 
+/// The power of ten of the longest distance offered in an unknown unit. How
+/// large the unit is is not known, but how far the motor goes in it is.
+fn longest_power(config: &AxisConfig) -> i32 {
+    let travel = config.max.saturating_sub(config.min) as f64;
+    let longest = travel.min(config.top_speed() as f64 * LONGEST) / config.scale;
+    // Within what an i32 holds when it does not go anywhere.
+    longest.log10().floor().clamp(-12.0, 12.0) as i32
+}
+
+/// How many decimals show the shortest distance that suits `unit`, but in an
+/// unknown one no more than its steps need (MC10).
+pub(super) fn decimals(config: &AxisConfig, unit: &str) -> usize {
+    preset(unit).map_or_else(
+        || {
+            let step = config.scale.log10().ceil() as i32;
+            (3 - longest_power(config)).min(step).clamp(0, 4) as usize
+        },
+        |preset| preset.decimals,
+    )
+}
+
 /// The distances to offer for moving a motor in its unit, shortest first,
 /// and which is picked until another is. Those that come to no more than
 /// the single step offered beside them, or that are longer than the motor's
@@ -116,10 +144,7 @@ pub(super) fn jogs(config: &AxisConfig, unit: &str) -> (Vec<f64>, f64) {
     let (all, usual) = match preset(unit) {
         Some(preset) => (preset.jogs.to_vec(), preset.usual),
         None => {
-            // How large the unit is is not known, but how far the motor
-            // goes in it is.
-            let longest = travel.min(config.top_speed() as f64 * LONGEST) / config.scale;
-            let top = longest.log10().floor() as i32;
+            let top = longest_power(config);
             // From text, as a power of ten is not always exact.
             let ten = |power: i32| format!("1e{power}").parse().unwrap_or(1.0);
             ((top - 3..=top).map(ten).collect(), ten(top - 2))

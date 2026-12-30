@@ -99,6 +99,9 @@ impl Default for Remembered {
 struct MotorUnit {
     name: String,
     scale: f64,
+    /// How many decimals a position shows. It is the same for every one, so
+    /// a number does not change length as the motor moves (MC10).
+    decimals: usize,
 }
 
 impl MotorUnit {
@@ -115,19 +118,33 @@ impl MotorUnit {
         (!name.is_empty() && scale.is_finite() && scale > 0.0).then(|| Self {
             name: name.to_owned(),
             scale,
+            decimals: jog::decimals(config, name),
         })
     }
 
+    /// A position as it is shown, which may be the same for steps near each
+    /// other.
     fn number(&self, steps: f64) -> String {
-        // As few decimals as tell the step from those beside it, so one sent
-        // to 5 cm says so, though no whole step is exactly there.
+        let text = format!("{:.*}", self.decimals, steps.round() / self.scale);
+        // Just below zero is zero, without a sign that comes and goes.
+        match text.strip_prefix('-') {
+            Some(zero) if zero.bytes().all(|b| matches!(b, b'0' | b'.')) => zero.to_owned(),
+            _ => text,
+        }
+    }
+
+    /// A position told from the steps beside it, for where the last of them
+    /// matters, as a limit that refuses what is past it.
+    fn exact(&self, steps: f64) -> String {
+        // As few decimals as that takes, so one sent to 5 cm says so, though
+        // no whole step is exactly there.
         let steps = steps.round();
         let most = self.scale.log10().ceil().max(2.0) as usize;
         let text = |decimals| format!("{:.*}", decimals, steps / self.scale);
-        (2..most)
+        (self.decimals..most)
             .map(text)
             .find(|text| self.parse(text) == Some(steps))
-            .unwrap_or_else(|| text(most))
+            .unwrap_or_else(|| text(most.max(self.decimals)))
     }
 
     fn parse(&self, text: &str) -> Option<f64> {
@@ -135,11 +152,21 @@ impl MotorUnit {
         steps.is_finite().then(|| steps.round())
     }
 
-    fn field<'a>(unit: Option<&'a Self>, field: egui::DragValue<'a>) -> egui::DragValue<'a> {
+    /// `field`, which holds `value` in steps, showing it in the unit.
+    fn field<'a>(
+        unit: Option<&'a Self>,
+        value: f64,
+        field: egui::DragValue<'a>,
+    ) -> egui::DragValue<'a> {
         match unit {
             Some(u) => field
                 .custom_formatter(move |v, _| u.number(v))
-                .custom_parser(move |s| u.parse(s))
+                // Clicking in and out again leaves the step it was at, not
+                // the one nearest what is shown.
+                .custom_parser(move |s| {
+                    let unchanged = s.trim() == u.number(value);
+                    if unchanged { Some(value) } else { u.parse(s) }
+                })
                 .suffix(format!(" {}", u.name)),
             None => field,
         }
