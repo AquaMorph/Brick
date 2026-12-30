@@ -158,7 +158,7 @@ fn a_preview_the_camera_refuses_stops_with_one_error() {
     t.until("the focus refused", |a| a.rig.blocked().is_some());
     t.app.errors.clear();
     t.tab(Tab::Moco);
-    t.click("Record Preview");
+    t.click("Record Current Move");
     // The camera may refuse the focus before the click is over.
     t.until("the refusal", |a| !a.errors.is_empty());
     assert!(!t.app.moco.previewing(), "the preview stopped");
@@ -256,7 +256,7 @@ fn a_preview_waits_for_the_rig_at_every_frame() {
     pull(&mut t, 0.1);
     t.tab(Tab::Moco);
     let started = Instant::now();
-    t.click("Record Preview");
+    t.click("Record Current Move");
     t.until("preview taken", |a| {
         a.moco.preview_progress() == Some((3, 3))
     });
@@ -648,7 +648,7 @@ fn build_a_move_without_driving_the_lens() {
     assert_eq!(keys.len(), 2);
     assert_eq!((keys[0].frame, keys[1].frame), (1, end));
     assert_eq!(keys[0].value, keys[1].value);
-    assert!(t.visible("Record Move"));
+    assert!(t.visible("Record Current Move"));
     t.press(Key::ArrowRight);
     t.press(Key::K);
     t.step(vec![]);
@@ -675,11 +675,70 @@ fn record_only_the_selected_move() {
     t.edit().set_moco(shot, moco).unwrap();
     t.tab(Tab::Moco);
     t.press(Key::End);
-    t.click("Record Move");
+    t.click("Record Current Move");
     t.until("preview of frames 3 through 5", |a| {
         a.moco.preview_progress() == Some((3, 3))
     });
     assert_eq!(focus(&t), Some("25%"));
+    t.ok();
+}
+
+/// Picks what Record records, from the menu beside it (MC6).
+fn pick_recording(t: &mut TestApp, mode: &str) {
+    t.click(&t!("moco-record-pick"));
+    t.click(mode);
+    t.step(vec![]);
+}
+
+/// MC6: the whole move is recorded from its first frame wherever the
+/// playhead is, again even while it is up to date, and picking it from the
+/// menu moves nothing.
+#[test]
+fn the_whole_move_is_recorded_again_from_the_start() {
+    let (mut t, _) = connected();
+    pull(&mut t, 0.0);
+    t.tab(Tab::Moco);
+    t.press(Key::End);
+    pick_recording(&mut t, "Whole move");
+    assert!(!t.visible("Whole move"), "the menu closed");
+    assert!(!t.app.moco.previewing(), "nothing starts from the menu");
+    assert_eq!(focus(&t), Some("50%"));
+    for _ in 0..2 {
+        t.click("Record Whole Move");
+        assert!(t.app.moco.previewing());
+        t.until("every frame taken", |a| {
+            !a.moco.previewing() && a.moco.preview_progress() == Some((3, 3))
+        });
+        t.step(vec![]);
+    }
+    assert_eq!(t.app.moco.previewed(3), 3);
+    t.ok();
+}
+
+/// MC6: a custom range starts as the current move, stays open in the menu
+/// to be typed, and only its frames are recorded.
+#[test]
+fn a_custom_range_is_recorded() {
+    let (mut t, _) = connected();
+    pull(&mut t, 0.0);
+    t.tab(Tab::Moco);
+    pick_recording(&mut t, "Custom range");
+    assert!(t.visible("Custom range"), "the menu stays open");
+    assert!(t.visible("Record Frames 1–3"));
+    // The first of the two fields at the right of its row.
+    let item = t.button("Custom range").rect;
+    let first = item.right_center() - egui::vec2(94.0, 0.0);
+    t.click_at(first);
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    t.step(vec![Event::Text("2".into())]);
+    t.press(Key::Enter);
+    t.step(vec![]);
+    t.click("Record Frames 2–3");
+    t.until("two frames taken", |a| {
+        a.moco.preview_progress() == Some((2, 2))
+    });
+    assert_eq!(t.app.moco.previewed(3), 2);
+    assert_eq!(focus(&t), Some("100%"));
     t.ok();
 }
 
@@ -983,20 +1042,22 @@ fn a_move_is_recorded_from_past_its_end() {
     t.press(Key::End);
     t.press(Key::ArrowRight);
     t.press(Key::ArrowRight);
-    t.click("Record Move");
+    t.click("Record Current Move");
     t.until("the preview", |a| a.moco.preview_progress() == Some((3, 3)));
     t.ok();
 }
 
 /// MC19: changing a key leaves only the frames it moves the rig on out of
-/// date, undoing it makes them up to date again, and Update takes only them.
+/// date, undoing it makes them up to date again, and only they are recorded
+/// when that is picked.
 #[test]
 fn only_the_frames_out_of_date_are_taken_again() {
     let (mut t, _) = connected();
     let axis = pull(&mut t, 0.0);
     let shot = t.take.shot_id();
-    let update = t!("moco-update-preview");
+    let update = t!("moco-record-stale");
     t.tab(Tab::Moco);
+    pick_recording(&mut t, "Out-of-date frames");
     assert_eq!(t.app.moco.previewed(3), 0);
     t.click(&update);
     t.until("every frame taken", |a| a.moco.previewed(3) == 3);
@@ -1033,7 +1094,7 @@ fn keys_are_kept_while_a_preview_records() {
     t.press(Key::ArrowUp);
     let before = t.project().shot(shot).unwrap().moco().clone();
     assert_eq!(before.key(axis, 1).unwrap().value, 1.0);
-    t.click("Record Move");
+    t.click("Record Current Move");
     assert!(t.app.moco.previewing());
     for key in [Key::Delete, Key::K, Key::ArrowUp, Key::ArrowDown] {
         t.press(key);
@@ -1067,7 +1128,7 @@ fn a_move_with_a_motor_offline_is_not_recorded() {
     };
     let motor = t.edit().add_axis(motor).unwrap();
     t.tab(Tab::Moco);
-    assert!(!t.button("Record Move").disabled);
+    assert!(!t.button("Record Current Move").disabled);
     let mut moco = t.project().shot(shot).unwrap().moco().clone();
     moco.set_key(
         motor,
@@ -1080,8 +1141,7 @@ fn a_move_with_a_motor_offline_is_not_recorded() {
     t.edit().set_moco(shot, moco).unwrap();
     t.step(vec![]);
     t.step(vec![]);
-    assert!(t.button("Record Move").disabled);
-    assert!(t.button(&t!("moco-preview")).disabled);
+    assert!(t.button("Record Current Move").disabled);
 }
 
 /// A window with a simulated controller connected, if it is built.

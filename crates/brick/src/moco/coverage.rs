@@ -1,5 +1,5 @@
 //! The bar under the ruler that says which frames have an up to date
-//! preview, and taking the rest again (MC19).
+//! preview, and how many do (MC19).
 
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
@@ -74,16 +74,8 @@ impl MocoTab {
     }
 
     /// Beside the bar, over the lanes' headers: how many of the shot's
-    /// frames are up to date, and Update, which takes the rest.
-    pub(super) fn coverage_header(
-        &mut self,
-        ui: &mut egui::Ui,
-        bar: Rect,
-        end: usize,
-        axes: &[Axis],
-        moco: &ShotMoco,
-        movers: Movers<'_>,
-    ) {
+    /// frames are up to date.
+    pub(super) fn coverage_header(&self, ui: &egui::Ui, bar: Rect, end: usize) {
         let row = Rect::from_min_size(
             Pos2::new(ui.clip_rect().left(), bar.top()),
             Vec2::new(HEADER_WIDTH, bar.height()),
@@ -121,35 +113,5 @@ impl MocoTab {
             font,
             theme::text(),
         );
-        let refused = if self.previewing() {
-            Some(t!("moco-update-recording"))
-        } else if current == end {
-            Some(t!("moco-update-current"))
-        } else {
-            record_refused(axes, moco, movers)
-        };
-        let builder = egui::UiBuilder::new()
-            .id_salt("moco_update")
-            .max_rect(row.shrink2(Vec2::new(6.0, 2.0)))
-            .layout(Layout::right_to_left(Align::Center));
-        let update = ui.scope_builder(builder, |ui| {
-            let enabled = refused.is_none();
-            let text = RichText::new(t!("moco-update")).size(12.0);
-            let button = egui::Button::new(text)
-                .small()
-                .stroke(Stroke::new(1.0, theme::border()));
-            let response = ui.add_enabled(enabled, button);
-            response.widget_info(|| {
-                let role = egui::accesskit::Role::Button;
-                egui::WidgetInfo::labeled(role, enabled, t!("moco-update-preview"))
-            });
-            response
-                .on_hover_text(t!("moco-update-hint", count = end - current))
-                .on_disabled_hover_text(refused.unwrap_or_default())
-                .clicked()
-        });
-        if update.inner {
-            self.update_preview(end, moco, axes);
-        }
     }
 }

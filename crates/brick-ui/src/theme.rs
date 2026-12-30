@@ -233,6 +233,8 @@ fn visuals(p: &Palette) -> Visuals {
     // Square dialogs, as the widgets in them are, and the brick red card
     // across the top of some reaches square into their corners.
     visuals.window_corner_radius = CornerRadius::ZERO;
+    // Menus too, so a highlight reaching their edges fits their corners.
+    visuals.menu_corner_radius = CornerRadius::ZERO;
     visuals.popup_shadow = egui::epaint::Shadow::NONE;
 
     // Flat widgets: no rounding, no shadows, accent only on interaction.

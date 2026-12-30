@@ -7,12 +7,12 @@
   <span class="btn plain">{{ partial "icon.html" "trash" }}Remove Key</span>
   <span class="btn plain set-up">{{ partial "icon.html" "moco-rig" }}Set Up Controllers</span>
   <span class="grow"></span>
+  <span class="btn brick record">{{ partial "icon.html" "film" }}Record Current Move</span><span class="tb chev">{{ partial "icon.html" "collapse" }}</span>
   {{ partial "app/zoom.html" . }}
 </div>
 <div class="move-bar">
   <span class="at" data-at-frame>Frame 10</span><i class="sep"></i>
   <span class="btn brick">10 · 80%</span><span class="dim">to</span><span class="btn edged">16 · 55%</span>
-  <span class="btn edged">{{ partial "icon.html" "film" }}Record Move</span>
 </div>
 <div class="timeline" style="--lanes-left: 236px">
   <div class="lane-head ruler-head"></div>
@@ -49,6 +49,5 @@
   {{ partial "app/transport.html" true }}
   <span class="btn brick follow">{{ partial "icon.html" "target" }}Rig follows</span>
   <span class="btn plain rig">{{ partial "icon.html" "moco-rig" }}Move Rig Here</span>
-  <span class="btn plain rig">{{ partial "icon.html" "film" }}Record Preview</span>
   <span class="undo">{{ partial "icon.html" "undo" }}{{ partial "icon.html" "redo" }}</span>
 </div>

@@ -1217,6 +1217,8 @@
 .panel-moco .move-bar .at { width: 104px; text-align: center; }
 .panel-moco .move-bar .btn { height: 28px; }
 .panel-moco .set-up { margin-left: 16px; }
+.panel-moco .record { height: 28px; }
+.panel-moco .record + .chev { margin: 0 12px 0 -4px; background: linear-gradient(rgb(222 222 222 / 40%), rgb(222 222 222 / 40%)) left / 1px 16px no-repeat var(--brick); }
 
 .panel-moco .fade-pick { left: calc(9 * 12px); width: calc(6.5 * 12px); height: 71px; border: 0; }
 
