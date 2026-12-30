@@ -245,6 +245,12 @@ fn positions_are_set_without_moving() {
         c.snapshot().positions.get(&4) == Some(&1234)
     });
     assert_eq!(controller.snapshot().home[&4], 1234);
+    // Home alone is set to somewhere else (MF19).
+    assert!(controller.snapshot().home_typed);
+    controller.set_home_at(BTreeMap::from([(4, -500)]));
+    until(&controller, "the Home", |c| c.snapshot().home[&4] == -500);
+    assert_eq!(controller.snapshot().positions[&4], 1234);
+    assert!(controller.errors().is_empty());
 }
 
 /// A real controller, on the port `BRICK_MOCO_PORT` names, run with

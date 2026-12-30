@@ -123,6 +123,9 @@ pub struct Snapshot {
     /// Physical home targets in this connection's step coordinates.
     pub home: BTreeMap<u8, i64>,
     pub persistent_points: bool,
+    /// Whether Home can be set to a position the axis is not at, which
+    /// older firmware that keeps Home cannot do (MF19).
+    pub home_typed: bool,
     pub motion: Motion,
 }
 
@@ -167,6 +170,7 @@ enum Order {
     Halt,
     Position(BTreeMap<u8, i64>),
     Home(BTreeMap<u8, i64>),
+    HomeAt(BTreeMap<u8, i64>),
 }
 
 #[derive(Default)]
@@ -449,6 +453,20 @@ impl Controller {
         }
     }
 
+    /// Sets the Home of axes to positions, in steps, without moving them.
+    /// Nothing happens where the snapshot's `home_typed` is false.
+    pub fn set_home_at(&self, positions: BTreeMap<u8, i64>) {
+        let snapshot = &mut lock(&self.shared).snapshot;
+        if snapshot.motion != Motion::Idle || !snapshot.home_typed {
+            return;
+        }
+        if snapshot.persistent_points {
+            let _ = self.orders.send(Order::HomeAt(positions));
+        } else {
+            snapshot.home.extend(positions);
+        }
+    }
+
     /// Says where axes are, in steps, without moving them, as once the rig
     /// is lined up (MF5).
     pub fn set_positions(&self, positions: BTreeMap<u8, i64>) {
@@ -599,6 +617,8 @@ enum Asked {
     Jog,
     Position,
     Home,
+    /// Home set to a position (MF19).
+    HomeAt,
     /// One of a change's requests, by the change's id.
     Setup(u64),
     /// Reading the controller's settings, or an axis's, again.
@@ -733,7 +753,7 @@ impl<'a> Session<'a> {
     fn find(&mut self) -> Result<(), Unfound> {
         let started = Instant::now();
         let mut asked: Option<(u32, Instant)> = None;
-        let (info, persistent_points) = loop {
+        let (info, persistent_points, sethome) = loop {
             if started.elapsed() > FIND {
                 return Err(Unfound::NotController);
             }
@@ -756,7 +776,10 @@ impl<'a> Session<'a> {
                     answer,
                 }) if asked.is_some_and(|(asked, _)| asked == id) => match answer {
                     Ok(words) => match Info::parse(&words) {
-                        Some(info) => break (info, protocol::field(&words, "points") == Some("1")),
+                        Some(info) => {
+                            let has = |key| protocol::field(&words, key) == Some("1");
+                            break (info, has("points"), has("sethome"));
+                        }
                         None => return Err(Unfound::NotController),
                     },
                     Err(_) => return Err(Unfound::NotController),
@@ -796,6 +819,8 @@ impl<'a> Session<'a> {
             positions: protocol::by_axis(&status),
             home,
             persistent_points,
+            // Without room on the board, Home is kept here instead.
+            home_typed: sethome || !persistent_points,
             motion: protocol::field(&status, "state")
                 .and_then(Motion::parse)
                 .unwrap_or_default(),
@@ -896,6 +921,9 @@ impl<'a> Session<'a> {
                     self.points.push_back((Asked::Position, positions));
                 }
                 Ok(Order::Home(axes)) => self.points.push_back((Asked::Home, axes)),
+                Ok(Order::HomeAt(positions)) => {
+                    self.points.push_back((Asked::HomeAt, positions));
+                }
                 Ok(Order::Setup { id, requests }) => {
                     let mut steps: VecDeque<Step> = requests.into_iter().map(Step::Send).collect();
                     steps.push_back(Step::Read(None));
@@ -951,7 +979,11 @@ impl<'a> Session<'a> {
         if motion == Motion::Idle
             && let Some((asked, values)) = self.points.pop_front()
         {
-            let command = if asked == Asked::Home { "home" } else { "pos" };
+            let command = match asked {
+                Asked::Home => "home",
+                Asked::HomeAt => "sethome",
+                _ => "pos",
+            };
             let id = self.send(command, &values)?;
             self.pending = Some((id, asked, Instant::now()));
             return Ok(());
@@ -1134,7 +1166,9 @@ impl<'a> Session<'a> {
                     shared.errors.push(refused(&refusal));
                 }
             }
-            (Asked::Home, Ok(words)) => shared.snapshot.home = protocol::by_axis(&words),
+            (Asked::Home | Asked::HomeAt, Ok(words)) => {
+                shared.snapshot.home = protocol::by_axis(&words);
+            }
             (Asked::Position, Ok(words)) => {
                 let snapshot = &mut shared.snapshot;
                 let positions = protocol::by_axis(&words);
@@ -1154,7 +1188,7 @@ impl<'a> Session<'a> {
                 });
                 snapshot.positions = positions;
             }
-            (Asked::Position | Asked::Home, Err(refusal)) => {
+            (Asked::Position | Asked::Home | Asked::HomeAt, Err(refusal)) => {
                 shared.errors.push(refused(&refusal));
             }
             (Asked::Status, Err(_)) => {}

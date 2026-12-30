@@ -195,9 +195,9 @@ bool home(uint8_t axis, int32_t& value) {
   return (refs.mask & (1u << axis)) != 0;
 }
 
-void setHome(uint8_t axis) {
+void setHome(uint8_t axis, int32_t position) {
   References& refs = current.references;
-  refs.home[axis] = refs.zero[axis] + stepper::position(axis);
+  refs.home[axis] = refs.zero[axis] + static_cast<uint32_t>(position);
   refs.mask |= 1u << axis;
 }
 

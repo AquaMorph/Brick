@@ -95,9 +95,9 @@ void tearDown() {}
 // MF4: the controller says who it is when it starts and when asked.
 void test_it_says_who_it_is() {
   expectLine("! ready brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 config=defaults", boot());
-  expectLine("ok brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 rate=9800 line=120 points=1 name=-",
+  expectLine("ok brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 rate=9800 line=120 points=1 sethome=1 name=-",
              request("info"));
-  expectLine("ok #42 brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 rate=9800 line=120 points=1 name=-",
+  expectLine("ok #42 brick-moco proto=1 fw=" BRICK_MOCO_FIRMWARE " board=native axes=8 rate=9800 line=120 points=1 sethome=1 name=-",
              request("#42 info"));
 }
 
@@ -108,7 +108,7 @@ void test_requests_are_answered_with_their_ids() {
   expectLine("err syntax an id is # and a whole number", request("#-1 status"));
   expectLine("err #3 unknown no command fly", request("#3 fly"));
   expectLine("err #4 syntax no command", request("#4"));
-  expectLine("ok info status pos home move jog stop halt enable config save defaults help",
+  expectLine("ok info status pos home sethome move jog stop halt enable config save defaults help",
              request("help"));
   // Spaces and tabs between words, and a CR LF line end.
   expectLine("ok #8 state=idle 1=0 2=0 3=0 4=0 5=0 6=0 7=0 8=0", request("  #8 \t status \r"));
@@ -878,6 +878,28 @@ void test_points_survive_a_power_cycle() {
   expectStarts("! idle why=done 1=0 2=0", waitFor("! idle"));
 }
 
+// MF19: Home is set to a position the axis is not at, without moving it.
+void test_home_is_set_to_a_position() {
+  expectStarts("err arg", request("sethome"));
+  expectStarts("err arg", request("sethome 1=far"));
+  expectStarts("err axis", request("sethome 9=1"));
+  expectStarts("err range", request("sethome 1=5 2=1000000001"));
+  expectLine("ok", request("home"));
+  expectStarts("ok 1=100 2=0", request("pos 1=100"));
+  expectLine("ok 1=-250 2=1", request("sethome 1=-250 2=1"));
+  expectStarts("ok 1=100 2=0", request("pos"));
+  // Measured from zero, and staying where it is as zero changes.
+  expectStarts("ok 1=0 2=0", request("pos 1=0"));
+  expectLine("ok 1=-350 2=1", request("home"));
+  expectStarts("ok ms=", request("move 1=5000"));
+  expectLine("err busy the rig is moving", request("sethome 1=1"));
+  waitFor("! idle");
+  // Kept through a power cycle, where the axis is taken to be there.
+  boot(true);
+  expectLine("ok 1=-350 2=1", request("home"));
+  expectStarts("ok 1=-350 2=1", request("pos"));
+}
+
 void test_startup_assumes_home_only_on_axes_with_home() {
   expectStarts("ok 1=42 2=17", request("pos 1=42 2=17"));
   expectLine("ok 1=42", request("home 1=1"));
@@ -1158,6 +1180,7 @@ int main() {
   RUN_TEST(test_axis_settings_read_back);
   RUN_TEST(test_reverse_and_steplow_change_the_pins);
   RUN_TEST(test_points_survive_a_power_cycle);
+  RUN_TEST(test_home_is_set_to_a_position);
   RUN_TEST(test_startup_assumes_home_only_on_axes_with_home);
   RUN_TEST(test_settings_survive_a_power_cycle);
   RUN_TEST(test_defaults_preserve_rebased_positions);

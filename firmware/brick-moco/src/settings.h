@@ -89,7 +89,7 @@ bool save(const Settings& settings);
 bool hasPoints();
 void saveReferences();
 bool home(uint8_t axis, int32_t& value);
-void setHome(uint8_t axis);
+void setHome(uint8_t axis, int32_t position);
 void rebase(uint8_t axis, int32_t position);
 
 // Copies a name that is valid: 0 to `length` letters, digits, '.', '_',
