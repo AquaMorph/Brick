@@ -1193,16 +1193,19 @@ fn every_motor_is_keyed_where_it_is_at_once() {
     assert_eq!(d.tab.axis, Some(focus), "the axis stays selected");
     assert_eq!(d.tab.history.undo.len(), 1, "one change");
 
-    // Outside its lane, nothing is keyed, and it says which motor it is.
+    // Outside its lane, the lane grows to hold the key.
     d.tab.axis = Some(motors[0]);
     put(&mut d, 200, 5000);
     let all = |what: String| format!("{} · {what}", t!("moco-all-motors"));
     let key_all = all(t!("moco-lane-key"));
-    let button = crate::ui_test::named(&d.ctx, &d.last, &key_all);
-    assert!(button.disabled);
-    let moco = d.project.shot(shot).unwrap().moco().clone();
-    let why = jog::pose(d.project.axes(), &moco, &d.rig, 5).unwrap_err();
-    assert_eq!(why, t!("moco-key-all-outside", name = "Motor 2"));
+    d.press(&key_all);
+    assert_eq!(value(&d, motors[1]), Some(5000.0));
+    let lane = |d: &Driver, axis| d.project.axis(axis).unwrap().range();
+    assert_eq!(lane(&d, motors[0]), -3200.0..=3200.0);
+    assert_eq!(lane(&d, motors[1]), -3200.0..=7050.0);
+    d.tab.commands.push(Command::MocoUndo);
+    d.pass(Vec::new());
+    assert_eq!(value(&d, motors[1]), Some(-340.0));
     d.tab.commands.push(Command::MocoUndo);
     d.pass(Vec::new());
     assert_eq!(value(&d, motors[0]), None);

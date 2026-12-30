@@ -33,6 +33,7 @@ mod lane;
 mod lane_controls;
 mod movement;
 mod preview;
+mod reach;
 mod units;
 mod zero;
 
@@ -796,6 +797,7 @@ impl MocoTab {
         {
             changes.insert(0, held.put());
         }
+        self.fit_lanes(project, rig, &changes, errors);
         self.apply(project, id, changes, errors);
     }
 
@@ -931,7 +933,7 @@ impl MocoTab {
             .map_or(Fade::default(), |key| key.fade);
         MocoKey {
             frame,
-            value: axis.clamp(value),
+            value: reach::keyable(axis, movers.rig, value),
             fade,
         }
     }
