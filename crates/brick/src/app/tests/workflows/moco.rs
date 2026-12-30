@@ -806,6 +806,38 @@ fn the_rig_follows_changes_to_the_keys() {
     t.ok();
 }
 
+/// MC18: moving focus from its lane changes its key at the playhead while
+/// the rig follows, and adds none on a frame without one.
+#[test]
+fn moving_focus_from_its_lane_changes_its_key() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 0.0);
+    let shot = t.take.shot_id();
+    let moco = |t: &TestApp| t.project().shot(shot).unwrap().moco().clone();
+    let step = format!("Focus · {}", t!("moco-focus-step", by = "+10"));
+    t.tab(Tab::Moco);
+    t.press(Key::Home);
+    t.press(Key::R);
+    t.until("the key's focus", |a| {
+        a.cameras.settings().get(Setting::Focus) == Some("0%")
+    });
+    t.step(vec![]);
+    t.click(&step);
+    t.until("the step", |a| {
+        a.cameras.settings().get(Setting::Focus) == Some("10%")
+    });
+    assert_eq!(moco(&t).key(axis, 1).unwrap().value, 10.0);
+    t.press(Key::ArrowRight);
+    let before = moco(&t);
+    assert!(before.key(axis, 2).is_none());
+    t.click(&step);
+    t.until("the second step", |a| {
+        a.cameras.settings().get(Setting::Focus) == Some("20%")
+    });
+    assert_eq!(moco(&t), before);
+    t.ok();
+}
+
 /// MC18: a focus the camera refuses as the rig follows the keys is said
 /// where the tab says where the rig is, not in an error for every change.
 #[test]

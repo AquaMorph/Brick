@@ -81,7 +81,8 @@ While **Rig follows** is on, at the right of the playback controls, the rig move
 Click **Rig follows** to turn it off and edit without moving anything. Brick remembers your choice.
 
 - Click the live view picture or **Enlarge** to see it larger, and click again to shrink it. Drag the left edge of the panel for any other size.
-- An axis you moved by hand stays put while you change the others’ keys, until you key it. The line under live view names any axis that isn’t where its keys put it.
+- Moving an axis with the buttons beside its name also updates its key, if there’s one at the playhead. Going to Home or zero doesn’t. Turn **Rig follows** off to move an axis without changing the key.
+- On a frame without a key, an axis you moved by hand stays put while you change the others’ keys, until you key it. The line under live view names any axis that isn’t where its keys put it.
 - **Stop Rig**, on the same line, stops the motors.
 
 ## Moving the rig and previewing a move
