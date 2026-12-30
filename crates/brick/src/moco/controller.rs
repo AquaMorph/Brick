@@ -1,12 +1,12 @@
 //! The Brick MOCO controllers on the MOCO tab: those found on the USB
 //! serial ports, each known by its name (MC9); naming them, and editing,
-//! keeping, and loading their settings (MC11); and adding their motors as
-//! axes (MC10).
+//! keeping, and loading their settings (MC11); saying where their motors are
+//! (MC20); and adding their motors as axes (MC10).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use brick_moco::protocol::{config_requests, valid_name};
+use brick_moco::protocol::{POSITIONS, config_requests, valid_name};
 use brick_moco::{Controller, Link, SetupState, Snapshot, settings};
 use eframe::egui::{Margin, Rect, Sense, Stroke};
 
@@ -20,7 +20,7 @@ use crate::project_settings::{CARD_MARGIN, card, divider, primary, secondary, se
 /// The Controllers dialog's width.
 const WIDTH: f32 = 756.0;
 
-/// Room for the ten rows and two titles in the taller motor column.
+/// Room for the ten rows and two titles in each motor column.
 const PAGE_HEIGHT: f32 = 446.0;
 
 /// Width of the controller's name and jog time, beside Name It.
@@ -107,6 +107,9 @@ pub(super) struct Dialog {
     base: settings::Settings,
     draft: settings::Settings,
     measurements: BTreeMap<u8, Measurement>,
+    /// The position entered for the motor shown, in steps, until it is set
+    /// (MC20).
+    position: Option<i64>,
     /// What was sent to it, until it is done.
     sent: Option<(u64, Sent)>,
     /// What the last action did, or why it failed.
@@ -123,6 +126,12 @@ pub(super) enum DialogAction {
         from: String,
         to: String,
     },
+    /// Says where a motor is, in steps, without moving it (MC20).
+    Place {
+        port: String,
+        number: u8,
+        at: i64,
+    },
 }
 
 impl Dialog {
@@ -138,6 +147,7 @@ impl Dialog {
             base: settings::Settings::default(),
             draft: settings::Settings::default(),
             measurements: BTreeMap::new(),
+            position: None,
             sent: None,
             note: None,
             export: None,
@@ -148,6 +158,7 @@ impl Dialog {
     /// Shows the controller on `port`, with its settings as it has them.
     fn pick(&mut self, port: String, snapshot: &Snapshot) {
         self.measurements.clear();
+        self.position = None;
         self.port = Some(port);
         self.page = Page::Controller;
         self.outgoing = None;
@@ -161,11 +172,13 @@ impl Dialog {
         self.note = None;
     }
 
+    /// The dialog. `placing` is whether a motor's position can be set now.
     pub(super) fn show(
         &mut self,
         ctx: &egui::Context,
         rig: &mut Rig,
         ends: &mut Ends,
+        placing: bool,
     ) -> Option<DialogAction> {
         let mut action = None;
         let frame = egui::Frame::window(&ctx.global_style()).inner_margin(Margin::same(22));
@@ -202,7 +215,7 @@ impl Dialog {
                     .show(ui, |ui| {
                         self.list(ui, rig);
                         if self.port.is_some() {
-                            action = self.body(ui, rig, ends);
+                            action = self.body(ui, rig, ends, placing);
                         } else {
                             ui.add_space(16.0);
                             ui.horizontal(|ui| {
@@ -349,7 +362,13 @@ impl Dialog {
 
     /// The controller shown: its name, its settings, and the actions that
     /// send, keep, and load them (MC11).
-    fn body(&mut self, ui: &mut egui::Ui, rig: &mut Rig, ends: &mut Ends) -> Option<DialogAction> {
+    fn body(
+        &mut self,
+        ui: &mut egui::Ui,
+        rig: &mut Rig,
+        ends: &mut Ends,
+        placing: bool,
+    ) -> Option<DialogAction> {
         let port = self.port.clone()?;
         let snapshot = rig.controllers().on_port(&port)?.snapshot();
         if snapshot.link != Link::Connected {
@@ -372,13 +391,21 @@ impl Dialog {
         let current = snapshot.controller.name.as_deref();
         ui.add_space(12.0);
         self.pages(ui, &snapshot);
+        let mut placed = None;
         let layer = ui.layer_id();
         let start = ui.ctx().graphics_mut(|g| g.entry(layer).next_idx());
         let page = ui.push_id((&port, self.page), |ui| {
             ui.set_min_height(PAGE_HEIGHT);
             match self.page {
                 Page::Controller => self.controller_fields(ui, rig, &port, &snapshot),
-                Page::Axis(number) => self.fields(ui, &snapshot, number, (rig, ends), &port),
+                Page::Axis(number) => {
+                    let at = self.fields(ui, &snapshot, number, (rig, ends), &port, placing);
+                    placed = at.map(|at| DialogAction::Place {
+                        port: port.clone(),
+                        number,
+                        at,
+                    });
+                }
             }
         });
         if !ui.ctx().will_discard() {
@@ -478,7 +505,7 @@ impl Dialog {
                 ui.add(egui::Label::new(RichText::new(text).size(12.0).color(color)).wrap());
             }
         });
-        action.or(close)
+        action.or(close).or(placed)
     }
 
     /// Follows what was sent, and takes the board's settings into the
@@ -669,6 +696,7 @@ impl Dialog {
                     Some(t!("moco-motor-item-named", number = number, name = name))
                 },
             ) {
+                self.position = None;
                 self.previous = std::mem::take(&mut self.frame);
                 self.outgoing = Some((previous, ui.input(|i| i.time)));
                 ui.ctx()
@@ -761,7 +789,8 @@ impl Dialog {
     }
 
     /// A motor's settings, grouped by what they do. A setting added in
-    /// newer firmware still appears under its own key (MC11).
+    /// newer firmware still appears under its own key (MC11). Returns where
+    /// the motor is said to be, once it is set (MC20).
     fn fields(
         &mut self,
         ui: &mut egui::Ui,
@@ -769,10 +798,11 @@ impl Dialog {
         number: u8,
         (rig, ends): (&mut Rig, &mut Ends),
         port: &str,
-    ) {
-        let Some(config) = snapshot.axes.get(&number) else {
-            return;
-        };
+        placing: bool,
+    ) -> Option<i64> {
+        let config = snapshot.axes.get(&number)?;
+        let at = snapshot.positions.get(&number).copied();
+        let mut placed = None;
         let values = self.draft.axes.entry(number.to_string()).or_default();
         let mut keys: Vec<&str> = config.fields.iter().map(|(key, _)| key.as_str()).collect();
         let before = values.clone();
@@ -841,12 +871,15 @@ impl Dialog {
                     group(
                         right,
                         t!("moco-settings-wiring"),
-                        &["driver", "step", "dir", "en"],
+                        &[
+                            "driver", "step", "dir", "en", "steplow", "reverse", "enhigh",
+                        ],
                     );
-                    group(right, t!("moco-settings-signals"), &SWITCHES);
                     // Not until limits lifted before are back.
                     let ready = config.ready && !ends.holds(port);
-                    match calibration(right, config, supported, ready) {
+                    let position = (at.filter(|_| config.ready), &mut self.position, placing);
+                    match calibration(right, config, supported, ready, position) {
+                        Some(Calibrate::Position(at)) => placed = Some(at),
                         Some(Calibrate::Scale) => {
                             *measurement = Measurement {
                                 open: true,
@@ -864,6 +897,7 @@ impl Dialog {
         if values.get("unit") != before.get("unit") {
             self.note = unit_note(&before, values).map(Ok);
         }
+        placed
     }
 }
 
@@ -873,21 +907,29 @@ enum Calibrate {
     Scale,
     /// Where its travel begins and ends (MC17).
     Ends,
+    /// Where it is now, in steps (MC20).
+    Position(i64),
 }
 
 /// What is found by moving the motor rather than typed, as the controller
 /// has it, each with a button to calibrate it: its scale when `scaled`, and
-/// its ends while `ready`.
+/// its ends while `ready`. `position` is where the motor is, the one entered,
+/// and whether it can be set (MC20).
 fn calibration(
     ui: &mut egui::Ui,
     config: &brick_moco::protocol::AxisConfig,
     scaled: bool,
     ready: bool,
+    (at, entered, placing): (Option<i64>, &mut Option<i64>, bool),
 ) -> Option<Calibrate> {
     let unit = MotorUnit::of(config);
     let mut asked = None;
     section(ui, &t!("moco-settings-calibration"));
     card(ui, |ui| {
+        if let Some(at) = position_row(ui, unit.as_ref(), at, entered, placing) {
+            asked = Some(Calibrate::Position(at));
+        }
+        divider(ui);
         if scaled {
             let value = unit.as_ref().map(|unit| {
                 let value = config.scale.to_string();
@@ -925,6 +967,69 @@ fn calibration(
         }
     });
     asked
+}
+
+/// Where the motor is, in its unit or else in steps, to type or drag to where
+/// it really is, and a button that sets it without moving it (MC20). Returns
+/// the position once it is set.
+fn position_row(
+    ui: &mut egui::Ui,
+    unit: Option<&MotorUnit>,
+    at: Option<i64>,
+    entered: &mut Option<i64>,
+    placing: bool,
+) -> Option<i64> {
+    ui.horizontal(|ui| {
+        ui.set_min_height(36.0);
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let hint = t!("moco-position-hint");
+        ui.allocate_ui(Vec2::new(124.0, 22.0), |ui| {
+            ui.set_width(124.0);
+            ui.add(egui::Label::new(t!("moco-motor-position")).truncate())
+                .on_hover_text(&hint);
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().button_padding.y = 2.0;
+            // Following the motor until another is entered.
+            let to = entered.or(at).filter(|to| at.is_some_and(|at| at != *to));
+            let enabled = placing && to.is_some();
+            let button = secondary(&t!("moco-position-button")).min_size(Vec2::new(76.0, 26.0));
+            let button = ui.add_enabled(enabled, button);
+            button.widget_info(|| {
+                let name = t!("moco-position-set-button");
+                egui::WidgetInfo::labeled(egui::accesskit::Role::Button, enabled, name)
+            });
+            let set = button
+                .on_hover_text(&hint)
+                .on_disabled_hover_text(t!("moco-position-disabled"))
+                .clicked();
+            let Some(at) = at else {
+                ui.label(dim("—"));
+                return None;
+            };
+            let mut value = entered.unwrap_or(at);
+            // A hundredth of the unit for each point dragged.
+            let speed = unit.map_or(1.0, |unit| (unit.scale / 100.0).max(0.25));
+            let field = egui::DragValue::new(&mut value)
+                .range(POSITIONS)
+                .speed(speed);
+            let field = match unit {
+                Some(_) => MotorUnit::field(unit, field),
+                None => field.suffix(format!(" {}", t!("moco-setting-steps"))),
+            };
+            let size = Vec2::new(ui.available_width(), 23.0);
+            let field = ui.add_sized(size, field);
+            ui.ctx()
+                .accesskit_node_builder(field.id, |node| node.set_label(t!("moco-motor-position")));
+            if field.changed() {
+                *entered = Some(value).filter(|value| *value != at);
+            }
+            field.on_hover_text(&hint);
+            if set { entered.take() } else { None }
+        })
+        .inner
+    })
+    .inner
 }
 
 /// A row as tall as a setting's: what it is, what it is now, and a button

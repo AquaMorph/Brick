@@ -44,6 +44,16 @@ Keys are measured from zero. If you set a new zero by mistake, click **Undo Zero
 
 Motors stop at the soft limits set in **Controllers**. Set each motor’s unit and steps per unit there to work in millimeters, centimeters, inches, degrees, revolutions, or a unit of your own. Changing between units of length, or between degrees and revolutions, converts the steps per unit for you. The steps offered follow the unit and how far the motor can travel.
 
+### Correcting a motor’s position
+
+If a motor was turned by hand or skipped steps, tell Brick where it really is. Nothing moves when you do.
+
+1. Open **Controllers** and select the motor.
+2. Under **Calibration**, type or drag its **Position**.
+3. Click **Set**.
+
+Keys, soft limits, and zero are then measured from the corrected position. To go back, click **Undo Position** in the details panel.
+
 ### Setting where a motor begins and ends
 
 Set the ends of a motor’s travel so it can’t run past them. Set zero first, since the ends are measured from it.
@@ -104,7 +114,7 @@ Moving the playhead leaves the rig in place, so send it there when you want to l
 
 While a controller is connected, **E-Stop** sits in the bottom right corner on every tab. It turns solid red while the rig moves, and a band along its bottom edge empties as the move ends. Click it, or press {{< kbd "F12" >}} or {{< kbd "Ctrl+." >}}, to stop every motor on every rig at once. It works even with a dialog open.
 
-Nothing moves again until you click **Resume Rig**. Motors stopped at speed can skip steps and lose their place, so check the rig against a known position first, and set zero again if it’s off.
+Nothing moves again until you click **Resume Rig**. Motors stopped at speed can skip steps and lose their place, so check the rig against a known position first, and [correct its position](#correcting-a-motors-position) if it’s off.
 
 The motors stay powered to hold their load. E-Stop relies on the computer and the USB cable, so also keep a switch within reach that cuts the motors’ power.
 

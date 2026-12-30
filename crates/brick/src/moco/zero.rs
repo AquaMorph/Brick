@@ -1,6 +1,6 @@
-//! Calling where the motors are zero, and undoing it (MC10, MC15). Keys are
-//! measured from zero, so one set by mistake would move what every shot
-//! keys to somewhere else on the set.
+//! Calling where the motors are zero, or saying where one is, and undoing it
+//! (MC10, MC15, MC20). Keys are measured from zero, so one set by mistake
+//! would move what every shot keys to somewhere else on the set.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -17,13 +17,24 @@ const TAKEN: Duration = Duration::from_secs(2);
 /// Motors' positions in steps, by their controller's name and their number.
 type Positions = BTreeMap<String, BTreeMap<u8, i64>>;
 
+/// What was set.
+#[derive(Debug, Clone, PartialEq)]
+enum What {
+    /// Zero, for every motor.
+    All,
+    /// Zero, for the axis named.
+    Zero(String),
+    /// The position of the motor named (MC20).
+    Position(String),
+}
+
 /// A zero set, to undo.
 #[derive(Debug, Clone, PartialEq)]
 struct Zeroed {
-    /// The axis it was set for, or `None` for every motor.
-    axis: Option<String>,
-    /// Where each motor was as measured from the zero before.
-    from: Positions,
+    what: What,
+    /// What to add to each motor's position to measure it from the zero
+    /// before.
+    back: Positions,
 }
 
 /// Positions sent to the controllers, until they say they took them.
@@ -76,19 +87,53 @@ impl Zeros {
             .iter()
             .map(|(name, motors)| (name.clone(), motors.iter().map(|m| (*m, 0)).collect()))
             .collect();
-        if self.sent.is_some() || !at_rest(rig) {
+        let what = axis.map_or(What::All, |axis| What::Zero(axis.to_owned()));
+        self.set(rig, zero, what);
+    }
+
+    /// Says motor `number` of the controller on `port` is at `at`, in
+    /// steps, without moving it (MC20). `name` is what to call the motor.
+    pub(super) fn place(&mut self, rig: &mut Rig, port: &str, number: u8, at: i64, name: String) {
+        if !self.ready(rig) {
             return;
         }
-        let Some(from) = now(&zero, rig) else {
+        let Some(controller) = rig.controllers().on_port(port) else {
             return;
         };
-        // Zero already, there is nothing to undo.
-        if from != zero {
-            let set = Zeroed {
-                axis: axis.map(str::to_owned),
-                from,
-            };
-            self.send(rig, zero, Some(set));
+        let motors = BTreeMap::from([(number, at)]);
+        match controller.name() {
+            Some(on) if rig.controllers().count_named(&on) == 1 => {
+                self.set(rig, BTreeMap::from([(on, motors)]), What::Position(name));
+            }
+            // No project's motor is on it, so no key changes its meaning.
+            _ => {
+                controller.set_positions(motors);
+                rig.forget();
+            }
+        }
+    }
+
+    /// Whether the controllers can take a zero or a position now.
+    pub(super) fn ready(&self, rig: &Rig) -> bool {
+        self.sent.is_none() && at_rest(rig)
+    }
+
+    /// Says the motors are at the positions `to`, to be undone as `what`.
+    fn set(&mut self, rig: &mut Rig, to: Positions, what: What) {
+        if !self.ready(rig) {
+            return;
+        }
+        let Some(mut back) = now(&to, rig) else {
+            return;
+        };
+        // There already, there is nothing to undo.
+        if back != to {
+            for (name, motors) in &mut back {
+                for (motor, at) in motors {
+                    *at -= to[name][motor];
+                }
+            }
+            self.send(rig, to, Some(Zeroed { what, back }));
         }
     }
 
@@ -98,15 +143,15 @@ impl Zeros {
         let Some(last) = self.set.last() else {
             return;
         };
-        if self.sent.is_some() || !at_rest(rig) {
+        if !self.ready(rig) {
             return;
         }
-        let Some(mut positions) = now(&last.from, rig) else {
+        let Some(mut positions) = now(&last.back, rig) else {
             return;
         };
         for (name, motors) in &mut positions {
             for (motor, at) in motors {
-                *at += last.from[name][motor];
+                *at += last.back[name][motor];
             }
         }
         self.send(rig, positions, None);
@@ -131,19 +176,19 @@ impl Zeros {
     /// Once they took one, returns what to add to a position measured from
     /// the zero before to measure it from the new one.
     pub(super) fn follow(&mut self, ctx: &egui::Context, rig: &Rig) -> Option<Positions> {
-        self.set.retain(|zeroed| now(&zeroed.from, rig).is_some());
+        self.set.retain(|zeroed| now(&zeroed.back, rig).is_some());
         let sent = self.sent.as_ref()?;
         let mut by = None;
         if now(&sent.positions, rig).as_ref() == Some(&sent.positions) {
             match self.sent.take().and_then(|sent| sent.set) {
                 Some(zeroed) => {
-                    let mut from = zeroed.from.clone();
-                    let steps = from.values_mut().flat_map(BTreeMap::values_mut);
+                    let mut on = zeroed.back.clone();
+                    let steps = on.values_mut().flat_map(BTreeMap::values_mut);
                     steps.for_each(|steps| *steps = -*steps);
-                    by = Some(from);
+                    by = Some(on);
                     self.set.push(zeroed);
                 }
-                None => by = self.set.pop().map(|zeroed| zeroed.from),
+                None => by = self.set.pop().map(|zeroed| zeroed.back),
             }
         } else if sent.at.elapsed() >= TAKEN {
             // Refused, which an error says.
@@ -161,8 +206,8 @@ impl Zeros {
     /// Follows a controller to its new name.
     pub(super) fn rename(&mut self, from: &str, to: &str) {
         for zeroed in &mut self.set {
-            if let Some(motors) = zeroed.from.remove(from) {
-                zeroed.from.insert(to.to_owned(), motors);
+            if let Some(motors) = zeroed.back.remove(from) {
+                zeroed.back.insert(to.to_owned(), motors);
             }
         }
     }
@@ -173,9 +218,19 @@ impl Zeros {
         let Some(last) = self.set.last() else {
             return;
         };
-        let text = match &last.axis {
-            Some(axis) => t!("moco-zeroed-one", name = axis.as_str()),
-            None => t!("moco-zeroed-all"),
+        let (undo_zero, zero_hint) = (t!("moco-undo-zero"), t!("moco-undo-zero-hint"));
+        let (text, label, hint) = match &last.what {
+            What::All => (t!("moco-zeroed-all"), undo_zero, zero_hint),
+            What::Zero(axis) => (
+                t!("moco-zeroed-one", name = axis.as_str()),
+                undo_zero,
+                zero_hint,
+            ),
+            What::Position(motor) => (
+                t!("moco-position-set", name = motor.as_str()),
+                t!("moco-undo-position"),
+                t!("moco-undo-position-hint"),
+            ),
         };
         let (mut undo, mut dismiss) = (false, false);
         ui.horizontal(|ui| {
@@ -185,10 +240,10 @@ impl Zeros {
                     .add(ToolButton::icon(Icon::Cross, t!("dismiss")))
                     .on_hover_text(t!("moco-zero-keep-hint"))
                     .clicked();
-                let button = ToolButton::text(t!("moco-undo-zero")).framed();
+                let button = ToolButton::text(label).framed();
                 undo = ui
                     .add_enabled(enabled && self.sent.is_none(), button)
-                    .on_hover_text(t!("moco-undo-zero-hint"))
+                    .on_hover_text(hint)
                     .clicked();
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.add(egui::Label::new(RichText::new(text).size(13.0)).truncate());
