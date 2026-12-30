@@ -128,23 +128,29 @@ impl Zeros {
 
     /// Notes what the controllers took, and forgets the zeros of any no
     /// longer connected, as it may start again measuring from elsewhere.
-    pub(super) fn follow(&mut self, ctx: &egui::Context, rig: &Rig) {
+    /// Once they took one, returns what to add to a position measured from
+    /// the zero before to measure it from the new one.
+    pub(super) fn follow(&mut self, ctx: &egui::Context, rig: &Rig) -> Option<Positions> {
         self.set.retain(|zeroed| now(&zeroed.from, rig).is_some());
-        let Some(sent) = &self.sent else {
-            return;
-        };
+        let sent = self.sent.as_ref()?;
+        let mut by = None;
         if now(&sent.positions, rig).as_ref() == Some(&sent.positions) {
             match self.sent.take().and_then(|sent| sent.set) {
-                Some(zeroed) => self.set.push(zeroed),
-                None => {
-                    self.set.pop();
+                Some(zeroed) => {
+                    let mut from = zeroed.from.clone();
+                    let steps = from.values_mut().flat_map(BTreeMap::values_mut);
+                    steps.for_each(|steps| *steps = -*steps);
+                    by = Some(from);
+                    self.set.push(zeroed);
                 }
+                None => by = self.set.pop().map(|zeroed| zeroed.from),
             }
         } else if sent.at.elapsed() >= TAKEN {
             // Refused, which an error says.
             self.sent = None;
         }
         ctx.request_repaint_after(Duration::from_millis(20));
+        by
     }
 
     #[cfg(test)]

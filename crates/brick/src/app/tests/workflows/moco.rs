@@ -988,6 +988,41 @@ fn a_move_is_recorded_from_past_its_end() {
     t.ok();
 }
 
+/// MC19: changing a key leaves only the frames it moves the rig on out of
+/// date, undoing it makes them up to date again, and Update takes only them.
+#[test]
+fn only_the_frames_out_of_date_are_taken_again() {
+    let (mut t, _) = connected();
+    let axis = pull(&mut t, 0.0);
+    let shot = t.take.shot_id();
+    let update = t!("moco-update-preview");
+    t.tab(Tab::Moco);
+    assert_eq!(t.app.moco.previewed(3), 0);
+    t.click(&update);
+    t.until("every frame taken", |a| a.moco.previewed(3) == 3);
+    t.step(vec![]);
+    assert!(t.button(&update).disabled, "there is nothing to take");
+
+    t.press(Key::End);
+    t.press(Key::ArrowDown);
+    let moco = t.project().shot(shot).unwrap().moco();
+    assert_eq!(moco.key(axis, 3).unwrap().value, 99.0);
+    t.step(vec![]);
+    assert_eq!(t.app.moco.previewed(3), 1, "frame 1 is where it was");
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    t.step(vec![]);
+    assert_eq!(t.app.moco.previewed(3), 3);
+
+    t.press(Key::ArrowDown);
+    t.step(vec![]);
+    t.click(&update);
+    t.until("the two taken again", |a| {
+        a.moco.preview_progress() == Some((2, 2))
+    });
+    assert_eq!(t.app.moco.previewed(3), 3);
+    t.ok();
+}
+
 /// MC6: nothing changes the keys a preview is recording.
 #[test]
 fn keys_are_kept_while_a_preview_records() {

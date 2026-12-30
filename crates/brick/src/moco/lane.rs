@@ -4,6 +4,7 @@
 
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
+use super::coverage::COVERAGE_HEIGHT;
 use super::*;
 use crate::curves::fade_label;
 use crate::lane_timeline::{MARKS_HEIGHT, RULER_HEIGHT};
@@ -45,23 +46,20 @@ impl MocoTab {
         let mut shown: Vec<&Axis> = axes.iter().collect();
         LaneDrag::arrange(&mut self.lane_drag, &mut shown, |axis, id| axis.id == *id);
         let reach = self.timeline.reach(span.end(), fps);
-        let pinned = RULER_HEIGHT + LANE_GAP;
+        let pinned = RULER_HEIGHT + COVERAGE_HEIGHT + LANE_GAP;
         let selected = (shown.iter().position(|axis| self.axis == Some(axis.id))).map(|at| {
             let top = pinned + at as f32 * (self.lane_height + LANE_GAP);
             top..top + self.lane_height
         });
         let scroll = self.timeline.scroll_area(ui, selected, pinned);
-        let height = RULER_HEIGHT
-            + LANE_GAP
-            + axes.len() as f32 * (self.lane_height + LANE_GAP)
-            + MARKS_HEIGHT;
+        let height = pinned + axes.len() as f32 * (self.lane_height + LANE_GAP) + MARKS_HEIGHT;
         let width = HEADER_WIDTH + reach as f32 * self.timeline.zoom;
         let output = scroll.show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
             let left = area.left() + HEADER_WIDTH;
             let clip = ui.clip_rect();
             let below = Rect::from_min_max(Pos2::new(left, area.top() + RULER_HEIGHT), area.max);
-            let lanes_top = below.top() + LANE_GAP;
+            let lanes_top = area.top() + pinned;
             let mut top = lanes_top;
             let mut rows = Vec::new();
             for &axis in &shown {
@@ -92,18 +90,25 @@ impl MocoTab {
                 self.timeline.playhead = self.timeline.playhead.min(*FRAMES.end() as usize - 1);
                 self.follow_frame(moco);
             }
+            // So does the bar under it, saying which frames are previewed.
+            let coverage = Rect::from_min_size(
+                ruler.left_bottom(),
+                Vec2::new(ruler.width(), COVERAGE_HEIGHT),
+            );
+            self.coverage(ui, coverage, span.end(), moco);
             for (axis, lane) in rows {
-                if lane.bottom() > ruler.bottom() || self.jog.uses(axis.id) {
-                    self.header(ui, lane, ruler.bottom(), axis, moco, movers, changes);
+                if lane.bottom() > coverage.bottom() || self.jog.uses(axis.id) {
+                    self.header(ui, lane, coverage.bottom(), axis, moco, movers, changes);
                 }
             }
             let places = (lanes_top, self.lane_height + LANE_GAP, axes.len());
             if let Some((axis, to)) =
-                LaneDrag::follow(&mut self.lane_drag, ui, places, ruler.bottom())
+                LaneDrag::follow(&mut self.lane_drag, ui, places, coverage.bottom())
             {
                 changes.push(Change::MoveAxis { axis, to });
             }
             self.all_motors(ui, ruler, axes, moco, movers);
+            self.coverage_header(ui, coverage, span.end(), axes, moco, movers);
         });
         self.timeline.scrolled(&output);
     }
