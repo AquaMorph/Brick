@@ -1562,3 +1562,95 @@ fn motor_units_round_trip_whole_steps() {
         }
     }
 }
+
+/// MC10, MC18: a motor added before its unit was known gets a lane that
+/// suits it, and moving it from its lane, by a click, typing, or a button
+/// held, takes its key at the playhead along while the rig follows.
+#[test]
+fn moving_a_motor_from_its_lane_changes_its_key() {
+    let Some(controller) = brick_moco::simulator::controller() else {
+        return;
+    };
+    let (_dir, mut project, shot) = bare_project();
+    let axis = Axis {
+        motor: Some(Motor::new("sim", 1)),
+        settle: 0.0,
+        ..Axis::new(AxisKind::Motor, "Slider".into())
+    };
+    let axis = project.add_axis(axis).unwrap();
+    let mut moco = ShotMoco::default();
+    moco.set_key(axis, key(1, 3200.0));
+    moco.set_key(axis, key(25, 0.0));
+    project.set_moco(shot, moco).unwrap();
+    let mut d = Driver::new(project, Rig::with_controller(controller));
+    d.until("the controller", |d| d.controller().connected());
+    let setup = d.rig.controllers_mut().all_mut().next().unwrap();
+    // No whole step is exactly 5 cm.
+    let scale = "config 1 scale=2275.57 unit=cm small=0.2 large=5 speed=6000 accel=100000";
+    let id = setup.setup(vec!["config name=sim".into(), scale.into()]);
+    d.until("the settings", |d| {
+        let state = d.controller().setup_state(id).unwrap();
+        assert!(
+            !matches!(state, brick_moco::SetupState::Failed(_)),
+            "{state:?}"
+        );
+        state == brick_moco::SetupState::Done
+    });
+    d.until("the lane", |d| {
+        d.project.axis(axis).unwrap().range() != (-3200.0..=3200.0)
+    });
+    let end = d.project.axis(axis).unwrap().range();
+    assert_eq!(end, -22_756.0..=22_756.0, "10 cm either way");
+
+    let value = |d: &Driver, frame| {
+        let moco = d.project.shot(shot).unwrap().moco();
+        moco.key(axis, frame).map(|key| key.value)
+    };
+    let still = |d: &Driver, at: i64| d.at(1) == Some(at) && !d.rig.under_way();
+    d.tab.timeline.playhead = 24;
+    d.press("Slider · +5 cm");
+    assert_eq!(value(&d, 25), Some(11_378.0));
+    assert_eq!(value(&d, 1), Some(3200.0));
+    d.until("5 cm", |d| still(d, 11_378));
+    d.type_position("Slider · 5.00 cm", "12", egui::Key::Enter);
+    d.until("12 cm", |d| still(d, 27_307));
+    assert_eq!(value(&d, 25), Some(27_307.0), "past the lane");
+    assert!(*d.project.axis(axis).unwrap().range().end() > 27_307.0);
+
+    // Held, the key goes along and is saved once the motor is at rest.
+    d.pass(Vec::new());
+    let back = crate::ui_test::named(&d.ctx, &d.last, "Slider · −0.2 cm");
+    let undo = d.tab.history.undo.len();
+    let button = |pressed| egui::Event::PointerButton {
+        pos: back.rect.center(),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    d.pass(vec![egui::Event::PointerMoved(back.rect.center())]);
+    d.pass(vec![button(true)]);
+    d.until("the key to go along", |d| {
+        d.tab.hand.is_some_and(|hand| hand.key.value < 27_300.0)
+    });
+    assert_eq!(value(&d, 25), Some(27_307.0), "not saved yet");
+    d.pass(vec![button(false)]);
+    d.until("the key saved", |d| d.tab.hand.is_none());
+    d.until("rest", |d| !d.rig.under_way());
+    assert_eq!(value(&d, 25), d.at(1).map(|at| at as f32));
+    assert_eq!(d.tab.history.undo.len(), undo + 1, "one change");
+
+    // Where there is no key, or the rig does not follow, only the motor
+    // moves.
+    let before = d.project.shot(shot).unwrap().moco().clone();
+    d.tab.timeline.playhead = 9;
+    let from = d.at(1).unwrap();
+    d.press("Slider · −5 cm");
+    d.until("5 cm back", |d| still(d, from - 11_378));
+    d.tab.timeline.playhead = 24;
+    d.remembered.follow = false;
+    d.pass(Vec::new());
+    d.press("Slider · −0.2 cm");
+    d.until("0.2 cm back", |d| still(d, from - 11_378 - 455));
+    assert_eq!(*d.project.shot(shot).unwrap().moco(), before);
+    assert!(d.rig.errors().is_empty());
+}

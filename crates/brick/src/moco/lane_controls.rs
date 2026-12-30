@@ -12,7 +12,7 @@ use super::jog::{Asked, Moved, Ready};
 use super::*;
 use brick_camera::Setting;
 use brick_moco::protocol::Motion;
-use brick_moco::{SetupState, focus_choice, focus_choices, focus_step};
+use brick_moco::{SetupState, choice_focus, focus_choice, focus_choices, focus_step};
 
 /// The buttons moving an axis a step, and where it is between them.
 const STEP: Vec2 = Vec2::new(34.0, 24.0);
@@ -597,8 +597,10 @@ impl MocoTab {
         &mut self,
         ctx: &egui::Context,
         axes: &[Axis],
+        moco: &ShotMoco,
         cameras: &mut Cameras,
         rig: &mut Rig,
+        changes: &mut Vec<Change>,
     ) {
         for ask in std::mem::take(&mut self.asked) {
             match ask {
@@ -606,6 +608,14 @@ impl MocoTab {
                     // Keeping its steps moves nothing.
                     if !matches!(asked, Asked::Keep { .. }) {
                         rig.moved_by_hand(axis);
+                    }
+                    match &asked {
+                        Asked::To(to) => {
+                            changes.extend(self.key_moved(axis, *to as f32, moco, rig));
+                        }
+                        Asked::Run(_) => self.run_key(axis, moco, rig),
+                        Asked::LetGo => self.let_key_go(axis),
+                        Asked::Keep { .. } => {}
                     }
                     if let Some(controller) = rig.controllers_mut().named_mut(&motor.controller)
                         && let Some(id) = asked.send(controller, motor.axis)
@@ -639,6 +649,9 @@ impl MocoTab {
                 Ask::SetZero(axis, motors) => self.zeros.zero(rig, axis.as_deref(), &motors),
                 Ask::Focus(axis, label) => {
                     rig.moved_by_hand(axis);
+                    if let Some(focus) = choice_focus(&label) {
+                        changes.extend(self.key_moved(axis, focus.round(), moco, rig));
+                    }
                     cameras.set(Setting::Focus, &label);
                 }
             }

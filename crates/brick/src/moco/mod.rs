@@ -42,7 +42,7 @@ pub use brick_moco::{Rig, RigStatus};
 
 use controller::add_motor_menu;
 use ends::Ends;
-use follow::Follow;
+use follow::{Follow, Hand};
 use jog::Jog;
 use lane::Drag;
 use lane_controls::Ask;
@@ -334,6 +334,8 @@ pub struct MocoTab {
     move_rig: bool,
     /// The rig following changes to the keys (MC18).
     follow: Follow,
+    /// The key a motor run from its lane takes with it (MC18).
+    hand: Option<Hand>,
     /// Whether a frame is being captured, or waits to be, which keeps the
     /// rig (MC8).
     capturing: bool,
@@ -383,6 +385,7 @@ impl Default for MocoTab {
             preview: None,
             move_rig: false,
             follow: Follow::default(),
+            hand: None,
             capturing: false,
             widen: None,
             narrow: None,
@@ -420,6 +423,7 @@ impl MocoTab {
         self.jog = self.jog.fresh();
         self.move_rig = false;
         self.follow.halt();
+        self.hand = None;
         if let Some(preview) = &mut self.preview {
             preview.stop();
         }
@@ -594,6 +598,8 @@ impl MocoTab {
             .shot(id)
             .map(|s| s.moco().clone())
             .unwrap_or_default();
+        let mut changes = Vec::new();
+        self.carry_key(&axes, &saved, rig, &mut changes);
         let moco = self.holding(&saved);
         if new_shot || self.axis.is_none() {
             self.axis = self.axis.or_else(|| axes.first().map(|axis| axis.id));
@@ -627,7 +633,6 @@ impl MocoTab {
                 .shot(id)
                 .map_or(0, |shot| shot.xsheet().length() as usize),
         };
-        let mut changes = Vec::new();
         for (command, by) in nudge::steps(commands, Command::MocoEarlier, Command::MocoLater) {
             if by != 0 {
                 self.move_key(by, &moco, &mut changes);
@@ -765,7 +770,7 @@ impl MocoTab {
                     self.lanes(ui, &saved, &moco, &axes, movers, fps, span, &mut changes);
                 }
             });
-        self.carry_out(ui.ctx(), &axes, cameras, rig);
+        self.carry_out(ui.ctx(), &axes, &moco, cameras, rig, &mut changes);
         self.confirm_removal(ui.ctx(), project, &mut changes);
 
         // The rig goes to the playhead's frame when asked, and a preview
@@ -850,7 +855,7 @@ impl MocoTab {
         {
             changes.insert(0, held.put());
         }
-        let stay = Self::note_keyed(&changes, rig);
+        let stay = Self::note_keyed(&changes, rig) || self.hand.is_some();
         self.fit_lanes(project, rig, &changes, errors);
         self.apply(project, id, changes, errors);
         if let Some(shot) = project.shot(id) {
@@ -944,6 +949,9 @@ impl MocoTab {
         if let Some(held) = &self.held {
             moco.remove_key(held.axis, held.from);
             moco.set_key(held.axis, held.key);
+        }
+        if let Some(hand) = &self.hand {
+            moco.set_key(hand.axis, hand.key);
         }
         if let Some(drag) = &self.drag {
             moco.remove_key(drag.axis, drag.key.frame);
