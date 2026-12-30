@@ -258,8 +258,7 @@ pub fn menu_bar(
 
 /// Roomy menu entries whose hover highlight spans the menu edge to edge and
 /// leaves no gaps between neighboring entries (U1).
-#[cfg(not(target_os = "macos"))]
-fn menu_style(style: &mut egui::Style) {
+pub fn menu_style(style: &mut egui::Style) {
     egui::containers::menu::menu_style(style);
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.spacing.item_spacing.y = 0.0;
@@ -268,8 +267,7 @@ fn menu_style(style: &mut egui::Style) {
 
 /// A check mark marking the current entry of a menu, or the same space left
 /// blank so the labels beside it line up (F18).
-#[cfg(not(target_os = "macos"))]
-fn check_mark<'a>(checked: bool) -> egui::Atom<'a> {
+pub fn check_mark<'a>(checked: bool) -> egui::Atom<'a> {
     egui::Atom::paint(egui::Vec2::splat(12.0), move |ui, args| {
         if !checked {
             return;

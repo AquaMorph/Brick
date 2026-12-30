@@ -108,7 +108,7 @@ impl MocoTab {
                 changes.push(Change::MoveAxis { axis, to });
             }
             self.all_motors(ui, ruler, axes, moco, movers);
-            self.coverage_header(ui, coverage, span.end(), axes, moco, movers);
+            self.coverage_header(ui, coverage, span.end());
         });
         self.timeline.scrolled(&output);
     }

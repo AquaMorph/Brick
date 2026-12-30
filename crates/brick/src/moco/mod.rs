@@ -36,6 +36,7 @@ mod lane_controls;
 mod movement;
 mod preview;
 mod reach;
+mod recording;
 mod units;
 mod zero;
 
@@ -48,6 +49,7 @@ use jog::Jog;
 use lane::Drag;
 use lane_controls::Ask;
 use preview::Preview;
+use recording::Recording;
 use zero::Zeros;
 
 /// The widths the details at the right can take (MC3), and the most of the
@@ -331,6 +333,8 @@ pub struct MocoTab {
     known_axes: Vec<u32>,
     /// The frames previewed of the shot's move, and taking them (MC6).
     preview: Preview,
+    /// Which frames Record records (MC6).
+    recording: Recording,
     /// Asked to send the rig to the playhead's frame (MC5).
     move_rig: bool,
     /// The rig following changes to the keys (MC18).
@@ -384,6 +388,7 @@ impl Default for MocoTab {
             known: None,
             known_axes: Vec::new(),
             preview: Preview::default(),
+            recording: Recording::default(),
             move_rig: false,
             follow: Follow::default(),
             hand: None,
@@ -538,6 +543,7 @@ impl MocoTab {
                 keeping: std::mem::take(&mut self.keeping),
                 capturing: self.capturing,
                 narrow: self.narrow,
+                recording: self.recording.fresh(),
                 ..Self::default()
             };
         }
@@ -731,7 +737,7 @@ impl MocoTab {
                 )
                 .show(ui, |ui| {
                     let movers = Movers { cameras, rig };
-                    self.movement(ui, axis, &axes, &moco, movers, fps, &mut changes);
+                    self.movement(ui, axis, &moco, movers, fps, &mut changes);
                 });
             if moco.keys(axis.id).len() >= 2 {
                 self.curve_panel(ui, &axes, &moco, rig);
@@ -1343,7 +1349,8 @@ impl MocoTab {
         }
     }
 
-    /// Adding an axis and a key, removing a key, and the zoom (MC2-MC4).
+    /// Adding an axis and a key, removing a key, the zoom, and recording a
+    /// preview (MC2-MC4, MC6).
     fn toolbar(
         &mut self,
         ui: &mut egui::Ui,
@@ -1400,15 +1407,19 @@ impl MocoTab {
             }
             ui.add_space(12.0);
             self.controllers_button(ui, movers.rig);
-            self.timeline.zoom_controls(ui, span.end());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                self.timeline.zoom_controls(ui, span.end());
+                ui.add_space(16.0);
+                self.record_controls(ui, axis, axes, moco, movers, span.end());
+            });
         });
     }
 
     /// The bar under the timeline, laid out as the Lighting tab's (LT9):
     /// the playhead's position, the transport controls with the play button
     /// in the center of the window, and at the right whether the rig follows
-    /// the keys, moving it to the playhead, previewing the move, and undo and
-    /// redo (MC5-MC7, MC18).
+    /// the keys, moving it to the playhead, and undo and redo (MC5-MC7,
+    /// MC18).
     #[allow(clippy::too_many_arguments)]
     fn transport_bar(
         &mut self,
@@ -1422,9 +1433,6 @@ impl MocoTab {
     ) {
         let playhead = self.timeline.playhead;
         let movable = movable(axes, moco, movers);
-        let refused = record_refused(axes, moco, movers);
-        let end = span.end();
-        let from = if playhead + 1 >= end { 0 } else { playhead };
         lane_timeline::transport_bar(
             ui,
             self,
@@ -1439,29 +1447,6 @@ impl MocoTab {
                 let redo = (Command::MocoRedo, !taking && tab.can_step(true));
                 tab.commands.extend(history_buttons(ui, undo, redo));
                 ui.add_space(12.0);
-                if taking {
-                    if ui
-                        .add(ToolButton::icon_text(Icon::Stop, t!("moco-preview-stop")))
-                        .on_hover_text(t!("moco-preview-stop-hint"))
-                        .clicked()
-                    {
-                        tab.preview.stop();
-                    }
-                } else if ui
-                    .add_enabled(
-                        refused.is_none() && end > 0,
-                        ToolButton::icon_text(Icon::Film, t!("moco-preview")),
-                    )
-                    .on_hover_text(format!(
-                        "{}\n{}",
-                        t!("moco-preview-range", start = from + 1, end = end),
-                        t!("moco-preview-hint")
-                    ))
-                    .on_disabled_hover_text(refused.unwrap_or_else(|| t!("moco-rig-disabled")))
-                    .clicked()
-                {
-                    tab.record(from, end, moco, axes);
-                }
                 if ui
                     .add_enabled(
                         movable && !taking,

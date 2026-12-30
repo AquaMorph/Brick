@@ -16,19 +16,6 @@ impl MocoTab {
         self.follow_frame(moco);
     }
 
-    pub(super) fn record(&mut self, from: usize, end: usize, moco: &ShotMoco, axes: &[Axis]) {
-        self.timeline.playing = None;
-        self.retry_rig = true;
-        self.preview.record(from..end.max(from + 1), moco, axes);
-    }
-
-    /// Takes the frames before `end` that are out of date again (MC19).
-    pub(super) fn update_preview(&mut self, end: usize, moco: &ShotMoco, axes: &[Axis]) {
-        self.timeline.playing = None;
-        self.retry_rig = true;
-        self.preview.update(end, moco, axes);
-    }
-
     /// The frames previewed that play over and over, or would (MC6).
     pub(super) fn recorded(&self) -> Option<std::ops::Range<usize>> {
         self.preview.recorded(self.timeline.playhead)
@@ -39,12 +26,20 @@ impl MocoTab {
         (self.timeline.playing).filter(|playing| self.preview.replay == Some(*playing))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// The current move of `axis`: the keys either side of the playhead, or
+    /// off either end of the keys, the nearest two. `None` with fewer.
+    pub(super) fn shown_move(&self, moco: &ShotMoco, axis: u32) -> Option<[MocoKey; 2]> {
+        self.interval(moco, axis).or_else(|| match moco.keys(axis) {
+            [first, second, ..] if self.playhead_frame() <= first.frame => Some([*first, *second]),
+            [.., before, last] => Some([*before, *last]),
+            _ => None,
+        })
+    }
+
     pub(super) fn movement(
         &mut self,
         ui: &mut egui::Ui,
         axis: &Axis,
-        axes: &[Axis],
         moco: &ShotMoco,
         movers: Movers<'_>,
         fps: u32,
@@ -105,14 +100,9 @@ impl MocoTab {
                     ui.label(dim(t!("moco-end-guide")));
                 }
                 _ => {
-                    // Off either end of the keys, the nearest move.
-                    let [start, end] = self.interval(moco, axis.id).unwrap_or_else(|| {
-                        if frame <= keys[0].frame {
-                            [keys[0], keys[1]]
-                        } else {
-                            [keys[keys.len() - 2], keys[keys.len() - 1]]
-                        }
-                    });
+                    let Some([start, end]) = self.shown_move(moco, axis.id) else {
+                        return;
+                    };
                     let unit = MotorUnit::for_axis(axis, movers.rig);
                     for (key, side) in [(start, Side::Out), (end, Side::In)] {
                         if side == Side::In {
@@ -135,18 +125,6 @@ impl MocoTab {
                             self.select(axis.id, key.frame);
                             self.side = side;
                         }
-                    }
-                    let refused = record_refused(axes, moco, movers);
-                    if ui
-                        .add_enabled(
-                            refused.is_none(),
-                            ToolButton::icon_text(Icon::Film, t!("moco-record-move")).framed(),
-                        )
-                        .on_hover_text(t!("moco-record-hint", start = start.frame, end = end.frame))
-                        .on_disabled_hover_text(refused.unwrap_or_default())
-                        .clicked()
-                    {
-                        self.record(start.frame as usize - 1, end.frame as usize, moco, axes);
                     }
                     if start.value == end.value {
                         ui.label(dim(t!("moco-hold-guide")));

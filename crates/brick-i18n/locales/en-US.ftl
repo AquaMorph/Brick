@@ -1601,9 +1601,33 @@ moco-end-guide = Choose a different frame on the timeline or in the frame field.
 moco-endpoint = { $frame } · { $value }
 moco-endpoint-hint = Select this key to edit its position
 moco-hold-guide = Same position at both ends. Select a key to change it.
-moco-record-move = Record Move
-moco-record-hint = Move the rig through frames { $start }–{ $end } on all keyed axes and record a live view preview.
-moco-preview-range = Record frames { $start }–{ $end } on all keyed axes.
+moco-record-move = Record Current Move
+moco-record-stale = Record Out-of-Date Frames
+moco-record-whole = Record Whole Move
+moco-record-range = Record Frames { $first }–{ $last }
+moco-record-hint = Move the rig through frames { $start }–{ $end } on all keyed axes, record live view once it settles at each, then play them at the project frame rate.
+moco-record-stale-hint = { $count ->
+    [one] Move the rig to the frame whose preview is missing or out of date and record it.
+   *[other] Move the rig to the { $count } frames whose preview is missing or out of date and record them. The rest are kept.
+}
+moco-record-pick = Choose which frames to record
+moco-record-mode-move = Current move
+moco-record-mode-move-hint = Record from one key of the selected axis to the next, around the playhead.
+moco-record-mode-stale = Out-of-date frames
+moco-record-mode-stale-hint = Record only the frames whose preview is missing or no longer matches the keys. The rest are kept.
+moco-record-mode-whole = Whole move
+moco-record-mode-whole-hint = Record every frame of the shot from scratch, even those that are up to date.
+moco-record-mode-range = Custom range
+moco-record-mode-range-hint = Record from one frame to another.
+moco-record-stale-count = { $count ->
+    [one] 1 frame
+   *[other] { $count } frames
+}
+moco-record-none = None
+moco-record-no-move = { $name } needs two keys before it has a move to record.
+moco-record-current = Every frame's preview is up to date
+moco-record-range-first = First frame to record
+moco-record-range-last = Last frame to record
 moco-preview-camera = Connect a camera for live view to record a preview.
 moco-record-motor = { $name } is keyed but its motor isn't ready. Connect its controller, or remove its keys, to record.
 moco-recording = Stop the preview to change keys
@@ -1637,13 +1661,11 @@ moco-move-rig-hint = Move the rig to the position at the playhead. Check the det
 moco-follow = Rig follows
 moco-follow-on-hint = The rig moves into position as you change keys, and moving an axis from its lane changes its key at the playhead. Scrubbing and playback never move it. Click to edit without moving the rig.
 moco-follow-off-hint = The rig stays put as you change keys. Click to make it move into position as you edit.
-moco-preview = Record Preview
 moco-loop-preview = Loop Preview
 moco-loop-preview-hint = Play the recorded frames over and over at the project frame rate without moving the rig
 moco-loop-stop = Stop Loop
 moco-loop-stop-hint = Stop looping the recorded frames
 moco-recorded-range = Frames { $first }–{ $last } recorded
-moco-preview-hint = Wait for the rig to settle at each frame, record live view, then play at the project frame rate.
 moco-preview-stop = Stop Preview
 moco-preview-stop-hint = Stop the preview and keep the frames recorded so far
 moco-coverage = Preview
@@ -1651,14 +1673,6 @@ moco-coverage-count = { $current } of { $of }
 moco-coverage-current = Frame { $frame }: preview up to date
 moco-coverage-stale = Frame { $frame }: preview out of date. The move changed here since it was recorded.
 moco-coverage-missing = Frame { $frame }: no preview recorded
-moco-update = Update
-moco-update-preview = Update Preview
-moco-update-hint = { $count ->
-    [one] Move the rig to the frame whose preview is missing or out of date and record it.
-   *[other] Move the rig to the { $count } frames whose preview is missing or out of date and record them. The rest are kept.
-}
-moco-update-recording = A preview is being recorded
-moco-update-current = Every frame's preview is up to date
 moco-rig-disabled = Set a key on an axis with a connected motor or a camera with digital focus control.
 moco-controllers-none = Set Up Controllers
 moco-controllers-count = { $count ->
