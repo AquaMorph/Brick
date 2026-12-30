@@ -1349,9 +1349,11 @@ fn every_motor_is_keyed_where_it_is_at_once() {
         .all_mut()
         .next()
         .unwrap()
-        .setup(vec!["config name=sim".into()]);
+        .setup(vec!["config name=sim".into(), QUICK.into()]);
     d.until("the name", |d| d.rig.controller("sim").is_ok());
     let put = |d: &mut Driver, one: i64, two: i64| {
+        // Undoing a key sends the rig after it, and none is keyed on the way.
+        d.until("rest", |d| !d.rig.under_way());
         let positions = std::collections::BTreeMap::from([(1, one), (2, two)]);
         d.controller().set_positions(positions);
         d.until("the positions", |d| {
