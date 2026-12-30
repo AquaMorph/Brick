@@ -3,9 +3,10 @@
 //! in position once the camera, or the controller's motors, got there and
 //! the axis's time to settle has passed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+use crate::protocol::Motion;
 use crate::{Controller, Controllers, Link, MoveState, SerialPort, Snapshot};
 use brick_camera::{Cameras, Setting};
 use brick_project::{Axis, AxisKind, Motor, ShotMoco};
@@ -126,6 +127,11 @@ pub struct Rig {
     /// Whether an emergency stop holds every controller still, until the
     /// user resumes (MC16).
     emergency: bool,
+    /// The axes moved by hand and not keyed since, by id, which changing
+    /// other keys leaves where they were put (MC18).
+    by_hand: BTreeSet<u32>,
+    /// The keyed axes left out of the last [`Rig::follow_keys`], by id.
+    left_out: Vec<u32>,
     controllers: Controllers,
 }
 
@@ -403,6 +409,8 @@ impl Rig {
     pub fn move_to(&mut self, cameras: &mut Cameras, axes: &[Axis], moco: &ShotMoco, frame: u32) {
         self.frame = Some(frame);
         self.stopped = false;
+        self.by_hand.clear();
+        self.left_out.clear();
         self.targets
             .retain(|id, _| axes.iter().any(|a| a.id == *id));
         // Each controller's motors, and how long its slowest settles.
@@ -473,6 +481,88 @@ impl Rig {
         for (name, (targets, settle)) in motors {
             self.move_motors(&name, targets, settle);
         }
+    }
+
+    /// Sends the rig to `frame` as its keys are changed, as [`Rig::move_to`]
+    /// does, but leaves out what the user has not asked to move or that
+    /// would be refused: axes moved by hand and not keyed since, motors that
+    /// cannot be moved now, and those keyed past their soft limits (MC18).
+    pub fn follow_keys(
+        &mut self,
+        cameras: &mut Cameras,
+        axes: &[Axis],
+        moco: &ShotMoco,
+        frame: u32,
+    ) {
+        let mut left_out = Vec::new();
+        let mut sent = Vec::new();
+        for axis in axes {
+            let Some(value) = moco.value(axis.id, frame) else {
+                continue;
+            };
+            let by_hand = self.by_hand.contains(&axis.id);
+            if !by_hand && self.takes(axis, value, cameras) {
+                sent.push(axis.clone());
+            } else if by_hand || axis.kind == AxisKind::Motor {
+                // A focus the camera cannot set is passed over, as
+                // `move_to` does.
+                left_out.push(axis.id);
+            }
+        }
+        if sent.is_empty() {
+            return;
+        }
+        let by_hand = std::mem::take(&mut self.by_hand);
+        self.move_to(cameras, &sent, moco, frame);
+        self.by_hand = by_hand;
+        self.left_out = left_out;
+    }
+
+    /// Whether `axis` can be sent to `value` now, within a motor's limits.
+    fn takes(&self, axis: &Axis, value: f32, cameras: &Cameras) -> bool {
+        let limits = axis.motor.as_ref().and_then(|motor| {
+            let snapshot = self.snapshot(motor)?;
+            let config = snapshot.axes.get(&motor.axis)?;
+            Some(config.min..=config.max)
+        });
+        self.reachable(axis, cameras)
+            && limits.is_none_or(|limits| limits.contains(&(axis.clamp(value) as i64)))
+    }
+
+    /// The keyed axes the rig left where they are when it last followed the
+    /// keys, by id.
+    pub fn left_out(&self) -> &[u32] {
+        &self.left_out
+    }
+
+    /// Notes that `axis` is moved by hand, so the rig is no longer where it
+    /// was sent, and the axis is left there until it is keyed or the whole
+    /// rig is sent somewhere (MC18).
+    pub fn moved_by_hand(&mut self, axis: u32) {
+        self.forget();
+        self.by_hand.insert(axis);
+    }
+
+    /// Notes that `axis` follows its keys again.
+    pub fn keyed(&mut self, axis: u32) {
+        self.by_hand.remove(&axis);
+    }
+
+    /// Whether the camera or a controller is still getting somewhere. Unlike
+    /// [`Rig::settled`], the time to settle does not count.
+    pub fn under_way(&self) -> bool {
+        self.targets.values().any(|t| t.request.is_some())
+            || self.motors.iter().any(|(name, motors)| {
+                let Sent::Move(id) = motors.sent else {
+                    return false;
+                };
+                let state = self.controller(name).ok().and_then(|c| c.move_state(id));
+                matches!(state, Some(MoveState::Waiting | MoveState::Running { .. }))
+            })
+            || self
+                .controllers
+                .all()
+                .any(|c| c.snapshot().motion != Motion::Idle)
     }
 
     /// The frame the rig was last sent to, one based.
@@ -551,7 +641,15 @@ impl Rig {
     pub fn forget(&mut self) {
         self.targets.clear();
         self.motors.clear();
+        self.left_out.clear();
         self.frame = None;
+    }
+
+    /// Forgets everything of the project closed, whose axes' ids another
+    /// project uses for its own.
+    pub fn forget_project(&mut self) {
+        self.forget();
+        self.by_hand.clear();
     }
 }
 
@@ -842,6 +940,57 @@ mod tests {
         assert!(matches!(rig.status(), Status::Moving { .. }));
         wait(&rig, "the rig to settle", Rig::settled);
         assert_eq!(rig.current(&axes[0], &cameras), Some(200.0));
+    }
+
+    /// MC18: the rig follows its keys but for an axis moved by hand, until
+    /// that one is keyed, and a motor keyed past its limits, which is not
+    /// asked for only to be refused.
+    #[test]
+    fn following_the_keys_leaves_what_was_moved_by_hand() {
+        let Some(mut rig) = named() else {
+            return;
+        };
+        let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
+        let axes = [motor(1, 1), motor(2, 2)];
+        let mut moco = keyed(1, &[(1, 200.0)]);
+        moco.set_key(2, keyed(2, &[(1, 300.0)]).keys(2)[0]);
+        rig.moved_by_hand(2);
+        rig.follow_keys(&mut cameras, &axes, &moco, 1);
+        assert!(rig.under_way());
+        wait(&rig, "the rig to settle", |r| r.settled() && !r.under_way());
+        assert_eq!(rig.current(&axes[0], &cameras), Some(200.0));
+        assert_eq!(rig.current(&axes[1], &cameras), Some(0.0));
+        assert_eq!(rig.left_out(), [2]);
+
+        rig.keyed(2);
+        rig.follow_keys(&mut cameras, &axes, &moco, 1);
+        wait(&rig, "the other axis", |r| r.settled() && !r.under_way());
+        assert_eq!(rig.current(&axes[1], &cameras), Some(300.0));
+        assert!(rig.left_out().is_empty());
+
+        let port = rig.controllers().all().next().unwrap().port().to_owned();
+        let controller = rig.controllers_mut().on_port_mut(&port).unwrap();
+        let id = controller.setup(vec!["config 2 max=400".into()]);
+        wait(&rig, "the limit", |r| {
+            r.controllers().on_port(&port).unwrap().setup_state(id) == Some(crate::SetupState::Done)
+        });
+        moco.set_key(1, keyed(1, &[(1, 250.0)]).keys(1)[0]);
+        moco.set_key(2, keyed(2, &[(1, 500.0)]).keys(2)[0]);
+        rig.follow_keys(&mut cameras, &axes, &moco, 1);
+        wait(&rig, "the axis within its limits", |r| {
+            r.settled() && !r.under_way()
+        });
+        assert_eq!(rig.current(&axes[0], &cameras), Some(250.0));
+        assert_eq!(rig.current(&axes[1], &cameras), Some(300.0));
+        assert_eq!(rig.left_out(), [2]);
+        assert!(rig.errors().is_empty());
+
+        // Sent somewhere as a whole, nothing is left by hand.
+        rig.moved_by_hand(1);
+        moco.set_key(2, keyed(2, &[(1, 100.0)]).keys(2)[0]);
+        rig.move_to(&mut cameras, &axes, &moco, 1);
+        wait(&rig, "the whole rig", Rig::settled);
+        assert_eq!(rig.current(&axes[1], &cameras), Some(100.0));
     }
 
     /// MC9: a controller that was not there holds nothing up once the user

@@ -1143,6 +1143,172 @@ fn a_motors_ends_are_calibrated_by_moving_it_to_them() {
     assert!(d.rig.errors().is_empty());
 }
 
+/// MC18: the rig goes along with a key as it is changed, whole, but an axis
+/// moved by hand stays until it is keyed, a key dragged to another frame
+/// waits until it is let go, and Stop Rig stops it for the rest of the drag.
+#[test]
+fn the_rig_follows_a_key_as_it_is_dragged() {
+    let Some(controller) = brick_moco::simulator::controller() else {
+        return;
+    };
+    let (_dir, mut project, shot) = bare_project();
+    let mut moco = ShotMoco::default();
+    let motors = [1, 2].map(|number| {
+        let axis = Axis {
+            motor: Some(Motor::new("sim", number)),
+            settle: 0.0,
+            ..Axis::new(AxisKind::Motor, format!("Motor {number}"))
+        };
+        let axis = project.add_axis(axis).unwrap();
+        moco.set_key(axis, key(1, 0.0));
+        moco.set_key(axis, key(11, 100.0));
+        axis
+    });
+    project.set_moco(shot, moco).unwrap();
+    let mut d = Driver::new(project, Rig::with_controller(controller));
+    d.until("the controller", |d| d.controller().connected());
+    let setup = d.rig.controllers_mut().all_mut().next().unwrap();
+    setup.setup(vec!["config name=sim".into(), QUICK.into()]);
+    d.until("the name", |d| d.rig.controller("sim").is_ok());
+    d.until("rest", |d| !d.rig.under_way());
+    let at = |one, two| move |d: &Driver| d.at(1) == Some(one) && d.at(2) == Some(two);
+
+    // The pointer is down as on the slider, and the key held is its.
+    let pointer = egui::pos2(500.0, 500.0);
+    let button = |pressed| egui::Event::PointerButton {
+        pos: pointer,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let drag = |d: &mut Driver, axis, from, key| {
+        let saved = d.project.shot(shot).unwrap().moco().clone();
+        d.tab.hold(&saved, axis, from, key);
+        d.pass(Vec::new());
+    };
+    d.tab.timeline.playhead = 10;
+    d.pass(vec![egui::Event::PointerMoved(pointer)]);
+    d.pass(Vec::new());
+    assert_eq!(d.rig.frame(), None);
+    d.pass(vec![button(true)]);
+    drag(&mut d, motors[0], 11, key(11, 150.0));
+    // The whole rig goes to the frame, before the key is let go.
+    d.until("the rig to follow", at(150, 100));
+    assert!(d.tab.held.is_some());
+    // Many changes on the way end at the last of them.
+    for value in 0..40 {
+        drag(&mut d, motors[0], 11, key(11, 150.0 + value as f32));
+    }
+    d.until("the last change", at(189, 100));
+    // Another frame waits until the key is let go.
+    drag(&mut d, motors[0], 11, key(21, 300.0));
+    for _ in 0..15 {
+        d.pass(Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(at(189, 100)(&d));
+    d.pass(vec![button(false)]);
+    d.until("the key let go", at(300, 100));
+    d.until("rest", |d| !d.rig.under_way());
+
+    // Moved by hand, an axis keeps its place while another is changed.
+    d.pass(Vec::new());
+    d.press(&format!("Motor 2 · {}", t!("moco-go-zero")));
+    d.until("motor 2 at zero", at(300, 0));
+    d.until("rest", |d| !d.rig.under_way());
+    d.tab.axis = Some(motors[0]);
+    d.tab.timeline.playhead = 20;
+    d.pass(vec![button(true)]);
+    drag(&mut d, motors[0], 21, key(21, 250.0));
+    d.pass(vec![button(false)]);
+    d.until("motor 1 alone", at(250, 0));
+    d.until("rest", |d| !d.rig.under_way());
+    assert_eq!(d.rig.left_out(), [motors[1]]);
+    // Keyed there, nothing moves, and it goes along again.
+    d.pass(Vec::new());
+    d.press(&format!("Motor 2 · {}", t!("moco-lane-key")));
+    d.pass(vec![button(true)]);
+    drag(&mut d, motors[1], 21, key(21, 40.0));
+    d.pass(vec![button(false)]);
+    d.until("motor 2 too", at(250, 40));
+    d.until("rest", |d| !d.rig.under_way());
+
+    // Stopped, it stays for the rest of the drag, and the next goes on.
+    d.tab.axis = Some(motors[0]);
+    d.pass(vec![button(true)]);
+    drag(&mut d, motors[0], 21, key(21, 3000.0));
+    d.until("the rig to move", |d| d.rig.under_way());
+    d.rig.stop();
+    d.tab.follow.halt();
+    d.until("rest", |d| !d.rig.under_way());
+    drag(&mut d, motors[0], 21, key(21, 3100.0));
+    let stopped = d.at(1);
+    for _ in 0..15 {
+        d.pass(Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(d.at(1), stopped);
+    d.pass(vec![button(false)]);
+    d.pass(vec![button(true)]);
+    drag(&mut d, motors[0], 21, key(21, 260.0));
+    d.pass(vec![button(false)]);
+    d.until("the next change", at(260, 40));
+    assert!(d.rig.errors().is_empty());
+}
+
+/// MC18: a position typed is gone to once it is typed, not at each digit.
+#[test]
+fn the_rig_waits_for_a_number_to_be_typed() {
+    let Some(controller) = brick_moco::simulator::controller() else {
+        return;
+    };
+    let (_dir, mut project, shot) = bare_project();
+    let axis = Axis {
+        motor: Some(Motor::new("sim", 2)),
+        settle: 0.0,
+        ..Axis::new(AxisKind::Motor, "Pan".into())
+    };
+    let axis = project.add_axis(axis).unwrap();
+    let mut moco = ShotMoco::default();
+    moco.set_key(axis, key(1, 0.0));
+    project.set_moco(shot, moco).unwrap();
+    let mut d = Driver::new(project, Rig::with_controller(controller));
+    d.until("the controller", |d| d.controller().connected());
+    let setup = d.rig.controllers_mut().all_mut().next().unwrap();
+    setup.setup(vec!["config name=sim".into(), QUICK.into()]);
+    d.until("the name", |d| d.rig.controller("sim").is_ok());
+    d.until("rest", |d| !d.rig.under_way());
+    // The number between − and + in the details.
+    let minus = crate::ui_test::named(&d.ctx, &d.last, "−").rect;
+    let field = egui::pos2(minus.right() + 30.0, minus.center().y);
+    for events in crate::ui_test::click(field) {
+        d.pass(events);
+    }
+    d.pass(Vec::new());
+    assert!(d.ctx.text_edit_focused());
+    let press = |key, modifiers, pressed| crate::ui_test::key(key, modifiers, pressed);
+    let all = egui::Modifiers::COMMAND;
+    d.pass(vec![
+        press(egui::Key::A, all, true),
+        press(egui::Key::A, all, false),
+    ]);
+    for digit in ["4", "0", "0"] {
+        d.pass(vec![egui::Event::Text(digit.into())]);
+        for _ in 0..12 {
+            d.pass(Vec::new());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(d.at(2), Some(0));
+        assert!(!d.rig.under_way());
+    }
+    let none = egui::Modifiers::NONE;
+    d.pass(vec![
+        press(egui::Key::Enter, none, true),
+        press(egui::Key::Enter, none, false),
+    ]);
+    d.until("where it was typed", |d| d.at(2) == Some(400));
+}
+
 /// MC3: live view is made large and small again, by its button or the
 /// picture, leaving room for the timeline in the smallest window.
 #[test]

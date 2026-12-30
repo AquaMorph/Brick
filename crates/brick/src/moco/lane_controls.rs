@@ -49,15 +49,16 @@ type Motors = BTreeMap<String, Vec<u8>>;
 
 /// What the lanes' controls ask of the rig, carried out after drawing.
 pub(super) enum Ask {
-    /// Moving a motor by hand.
-    Jog(Motor, Asked),
-    /// Sending motors to positions, in steps, by their controller's name.
-    Go(BTreeMap<String, BTreeMap<u8, i64>>),
+    /// Moving the motor of the axis with this id by hand.
+    Jog(u32, Motor, Asked),
+    /// Sending motors to positions, in steps, by their controller's name:
+    /// that of one axis, by id, or all of them.
+    Go(Option<u32>, BTreeMap<String, BTreeMap<u8, i64>>),
     SetHome(Motors),
     /// Calling where motors are zero, those of the axis named or all.
     SetZero(Option<String>, Motors),
-    /// Setting the camera's focus to a choice of it.
-    Focus(String),
+    /// Setting the camera's focus, the axis with this id, to a choice of it.
+    Focus(u32, String),
 }
 
 /// A place motors are sent to by a click, and called where they are from a
@@ -390,12 +391,15 @@ impl MocoTab {
             typed
         };
         if let Some(asked) = asked {
-            self.asked.push(Ask::Jog(motor.clone(), asked));
+            self.asked.push(Ask::Jog(axis.id, motor.clone(), asked));
         }
         let this = || Motors::from([(motor.controller.clone(), vec![motor.axis])]);
         let go = |at: i64| {
             let to = BTreeMap::from([(motor.axis, at)]);
-            Ask::Go(BTreeMap::from([(motor.controller.clone(), to)]))
+            Ask::Go(
+                Some(axis.id),
+                BTreeMap::from([(motor.controller.clone(), to)]),
+            )
         };
         let zero = (ready.config.min..=ready.config.max).contains(&0);
         let places = [
@@ -479,7 +483,7 @@ impl MocoTab {
                 .on_disabled_hover_text(t!("moco-focus-end"))
                 .clicked();
             if let Some(to) = to.filter(|_| clicked) {
-                self.asked.push(Ask::Focus(to.to_owned()));
+                self.asked.push(Ask::Focus(axis.id, to.to_owned()));
             }
         }
     }
@@ -550,7 +554,7 @@ impl MocoTab {
         for (place, targets, set) in places {
             let picked = ui.add_enabled_ui(enabled, |ui| place.show(ui)).inner;
             match picked.filter(|_| still) {
-                Some(Picked::Go) => self.asked.push(Ask::Go(targets)),
+                Some(Picked::Go) => self.asked.push(Ask::Go(None, targets)),
                 Some(Picked::Set) => self.asked.push(set),
                 None => {}
             }
@@ -589,19 +593,36 @@ impl MocoTab {
     }
 
     /// Carries out what the lanes' controls asked of the rig.
-    pub(super) fn carry_out(&mut self, ctx: &egui::Context, cameras: &mut Cameras, rig: &mut Rig) {
+    pub(super) fn carry_out(
+        &mut self,
+        ctx: &egui::Context,
+        axes: &[Axis],
+        cameras: &mut Cameras,
+        rig: &mut Rig,
+    ) {
         for ask in std::mem::take(&mut self.asked) {
             match ask {
-                Ask::Jog(motor, asked) => {
+                Ask::Jog(axis, motor, asked) => {
+                    // Keeping its steps moves nothing.
+                    if !matches!(asked, Asked::Keep { .. }) {
+                        rig.moved_by_hand(axis);
+                    }
                     if let Some(controller) = rig.controllers_mut().named_mut(&motor.controller)
                         && let Some(id) = asked.send(controller, motor.axis)
                     {
                         self.keeping.push((motor.controller, id));
                     }
-                    rig.forget();
                 }
-                Ask::Go(targets) => {
-                    rig.forget();
+                Ask::Go(axis, targets) => {
+                    match axis {
+                        Some(axis) => rig.moved_by_hand(axis),
+                        // All of them put away are not a pose to keep.
+                        None => {
+                            rig.forget();
+                            let motors = axes.iter().filter(|a| a.kind == AxisKind::Motor);
+                            motors.for_each(|axis| rig.keyed(axis.id));
+                        }
+                    }
                     for (name, targets) in targets {
                         if let Some(controller) = rig.controllers_mut().named_mut(&name) {
                             controller.move_to(targets);
@@ -616,8 +637,8 @@ impl MocoTab {
                     }
                 }
                 Ask::SetZero(axis, motors) => self.zeros.zero(rig, axis.as_deref(), &motors),
-                Ask::Focus(label) => {
-                    rig.forget();
+                Ask::Focus(axis, label) => {
+                    rig.moved_by_hand(axis);
                     cameras.set(Setting::Focus, &label);
                 }
             }

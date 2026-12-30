@@ -269,6 +269,8 @@ struct SettingsFile {
     moco_details_width: u16,
     /// The height of the MOCO tab's lanes (MC3).
     moco_lane_height: u16,
+    /// Whether the rig follows changes to the MOCO tab's keys (MC18).
+    moco_follow: bool,
     /// Whether the MOCO tab shows the X-sheet (AT48).
     moco_xsheet_shown: bool,
     /// Whether the Audio, Lighting, Cinematography, MOCO, and Animation
@@ -331,6 +333,7 @@ impl Default for SettingsFile {
             lighting_xsheet_shown: false,
             moco_details_width: moco::Remembered::default().details_width,
             moco_lane_height: moco::Remembered::default().lane_height,
+            moco_follow: moco::Remembered::default().follow,
             moco_xsheet_shown: false,
             audio_notes_shown: false,
             lighting_notes_shown: false,
@@ -718,8 +721,9 @@ impl Settings {
     }
 
     /// What the MOCO tab keeps here: the width of its details and the height
-    /// of its lanes, each kept within those offered (MC3), and whether it shows the X-sheet (AT48) or the
-    /// notes (DT16).
+    /// of its lanes, each kept within those offered (MC3), whether the rig
+    /// follows its keys (MC18), and whether it shows the X-sheet (AT48) or
+    /// the notes (DT16).
     pub fn moco(&self) -> moco::Remembered {
         moco::Remembered {
             details_width: self
@@ -730,6 +734,7 @@ impl Settings {
                 .file
                 .moco_lane_height
                 .clamp(*moco::LANE_HEIGHTS.start(), *moco::LANE_HEIGHTS.end()),
+            follow: self.file.moco_follow,
             side: side(self.file.moco_xsheet_shown, self.file.moco_notes_shown),
         }
     }
@@ -740,6 +745,7 @@ impl Settings {
         }
         self.file.moco_details_width = remembered.details_width;
         self.file.moco_lane_height = remembered.lane_height;
+        self.file.moco_follow = remembered.follow;
         self.file.moco_xsheet_shown = remembered.side == Sidebar::XSheet;
         self.file.moco_notes_shown = remembered.side == Sidebar::Notes;
         self.save()
@@ -1289,6 +1295,7 @@ mod tests {
         let moco = moco::Remembered {
             lane_height: 90,
             details_width: 480,
+            follow: false,
             side: Sidebar::Notes,
         };
         let lights = lighting::Remembered {

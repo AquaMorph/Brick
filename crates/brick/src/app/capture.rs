@@ -244,8 +244,9 @@ impl BrickApp {
 
     /// Sends the MOCO rig to where the active shot keys it on the frame the
     /// Animation tab's next capture takes, so live view shows that frame as
-    /// it will be captured. On the MOCO tab the rig moves only when asked,
-    /// and on other tabs it is left where it is (MC5, MC8). A frame being
+    /// it will be captured. On the MOCO tab the rig moves only when asked or
+    /// as the keys change, and on other tabs it is left where it is (MC5,
+    /// MC8, MC18). A frame being
     /// captured keeps the rig until the camera is done with it.
     pub(super) fn drive_moco(&mut self) {
         let Some(project) = &self.project else {
@@ -388,10 +389,13 @@ impl BrickApp {
                 _ => false,
             };
             let errors = self.errors.len();
-            // A capture or preview waiting for the rig says why itself (MC9).
+            // A capture or preview waiting for the rig says why itself, and so
+            // does the MOCO tab as the rig follows its keys (MC9, MC18).
             if let CameraEvent::SettingRejected(request, why) = &event
                 && self.rig.refuse(*request, why)
-                && (self.held_capture.is_some() || self.moco.previewing())
+                && (self.held_capture.is_some()
+                    || self.moco.previewing()
+                    || self.tab == Tab::Moco && self.moco.leads_rig())
             {
                 continue;
             }

@@ -215,7 +215,7 @@ impl BrickApp {
         self.lighting = LightingTab::default();
         self.lights.forget();
         self.moco = MocoTab::default();
-        self.rig.forget();
+        self.rig.forget_project();
         self.frame_replaces.clear();
         self.held_capture = None;
         self.media = Media::new(&self.ctx);

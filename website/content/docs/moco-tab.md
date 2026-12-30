@@ -13,7 +13,7 @@ For a focus pull, set one key with the foreground sharp and a second with the ba
 1. Choose **Add Focus** or **Add Motor**. You can plan a focus pull with the camera disconnected.
 2. Choose **Set First Key** and adjust the starting position in the panel on the right. Changing the position on an empty frame also adds a key.
 3. The bar above the lanes suggests a second key one second later. Accept that frame or choose another with the frame field or ruler. Click **Add Key at Frame** and adjust the new key’s position. It starts at the same position as the first key.
-4. Click either frame and position in the bar to edit that end of the move. Use **Curves** below the lanes to change how the axis travels between the two positions.
+4. Click either frame and position in the bar to edit that end of the move. The rig moves into position as you adjust it, so watch live view. Use **Curves** below the lanes to change how the axis travels between the two positions.
 
 {{< screenshot name="moco" alt="The Focus lane with a move from 80% to 55% selected and a fitted graph of the move between frames 10 and 16" >}}
 
@@ -66,7 +66,7 @@ If the motor already has limits and you need to go past them, click **Lift Limit
 
 Use the slider for large changes. For smaller changes, drag the number slowly or click it to type an exact position. The **−** and **+** buttons beside the number change focus by one percentage point or a motor position by one step, even when the field shows degrees or millimeters.
 
-You can also hold {{< kbd "Up" >}} to increase the position or {{< kbd "Down" >}} to decrease it. Holding a key counts as one change to undo. Adjusting a frame between keys creates a key there. These edits leave the rig in place. Choose **Move Rig Here** to check the result on the rig.
+You can also hold {{< kbd "Up" >}} to increase the position or {{< kbd "Down" >}} to decrease it. Holding a key counts as one change to undo. Adjusting a frame between keys creates a key there.
 
 ### Shaping a move
 
@@ -74,12 +74,21 @@ Click between two keys, or select a key and pick **In** or **Out** on the **Curv
 
 **Curves** fits the move to a larger graph below the lanes. Choose **Focus** to see the lens position or **Progress** to see how far the move has gone. Drag the frame numbers beneath the graph to scrub without moving the rig. Choose **Minimize** for more space on the timeline. Click **Show Curves** on the bar above the playback controls to restore the graph. The [curve controls](../lighting-tab/#editing-a-curve) work the same way as in Lighting.
 
-## Moving the rig and previewing a move
+## Watching the rig as you edit
 
-Scrubbing leaves the rig in place. Check live view and the current position in the details panel.
+While **Rig follows** is on, at the right of the playback controls, the rig moves into position for the frame at the playhead as you change a key, its curve, or undo a change. Live view shows the result while you’re still dragging. Scrubbing and playback never move the rig.
+
+Click **Rig follows** to turn it off and edit without moving anything. Brick remembers your choice.
 
 - Click the live view picture or **Enlarge** to see it larger, and click again to shrink it. Drag the left edge of the panel for any other size.
-- **Move Rig Here**, or {{< kbd "R" >}}, sends the rig to the position at the playhead. Wait for the panel to confirm it has settled.
+- An axis you moved by hand stays put while you change the others’ keys, until you key it. The line under live view names any axis that isn’t where its keys put it.
+- **Stop Rig**, on the same line, stops the motors.
+
+## Moving the rig and previewing a move
+
+Moving the playhead leaves the rig in place, so send it there when you want to look.
+
+- **Move Rig Here**, or {{< kbd "R" >}}, sends every axis to its position at the playhead. Wait for the panel to confirm it has settled.
 - **Record Move** above the lanes records just the interval between the two displayed keys, including both ends. This moves all keyed axes together and requires live view.
 - **Record Preview** starts at the playhead and runs to the end of the shot, or from the beginning if you’re at or past the last frame. Brick moves the rig, waits for it to settle, and saves a live view preview for each frame. It then plays the move at the project frame rate. Scrub to inspect individual previews.
 - Keys stay locked while a preview records. Every keyed motor must be connected.

@@ -1820,6 +1820,8 @@ impl BrickApp {
                     &mut animation.xsheet_width,
                     &mut self.notes,
                 );
+                self.moco
+                    .set_capturing(self.held_capture.is_some() || self.pending.capture.is_some());
                 self.moco.ui(
                     ui,
                     project,
