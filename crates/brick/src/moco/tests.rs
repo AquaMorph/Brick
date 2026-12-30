@@ -1370,6 +1370,10 @@ fn motor_units_round_trip_whole_steps() {
     assert_eq!(format_value(&axis, -800.0, Some(&unit)), "-45.00 deg");
     assert_eq!(unit.parse("1.5"), Some(27.0));
     assert_eq!(unit.parse("NaN"), None);
+    // No more decimals than tell a step from the next.
+    unit.scale = 22755.57;
+    assert_eq!(unit.number(113_778.0), "5.00");
+    assert_eq!(unit.number(113_779.0), "5.00005");
     for scale in [17.7778, 1000.0, 3200.0] {
         unit.scale = scale;
         for steps in [-800.0, -1.0, 0.0, 1.0, 12345.0] {
