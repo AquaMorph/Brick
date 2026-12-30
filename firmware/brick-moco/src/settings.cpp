@@ -17,7 +17,7 @@ namespace {
 constexpr uint32_t kMagic = 0x434F4D42;
 // Raised whenever Settings is laid out differently, so a firmware never
 // reads another's settings as its own (MF12).
-constexpr uint16_t kLayout = 4;
+constexpr uint16_t kLayout = 5;
 
 struct Header {
   uint32_t magic;
@@ -91,23 +91,32 @@ bool load(Settings& settings) {
   hal::storageRead(0, &header, sizeof header);
   bool legacy = header.layout == 1 && header.size == offsetof(Settings, settleMs);
   legacy |= header.layout == 2 && header.size == offsetof(Settings, backlash);
-  legacy |= header.layout == 3 && header.size == offsetof(Settings, references);
+  legacy |= header.layout == 3 && header.size == offsetof(Settings, steps);
+  // Layout 4 had the references where the steps are now.
+  bool moved = header.layout == 4 && header.size == offsetof(Settings, steps) + sizeof(References);
   bool valid = header.layout == kLayout && header.size == sizeof settings;
-  if (header.magic != kMagic || (!legacy && !valid) ||
+  if (header.magic != kMagic || (!legacy && !moved && !valid) ||
       header.axes != board::kAxes) {
     defaults(settings);
     return false;
   }
   // Read in place: an Uno has no room for a second copy.
   memset(&settings.references, 0, sizeof settings.references);
+  memset(settings.steps, 0, sizeof settings.steps);
   memset(settings.backlash, 0, sizeof settings.backlash);
   memset(settings.settleMs, 0, sizeof settings.settleMs);
-  hal::storageRead(sizeof header, &settings, header.size);
-  if (crc16(&settings, header.size) != header.crc) {
+  size_t first = moved ? offsetof(Settings, steps) : header.size;
+  hal::storageRead(sizeof header, &settings, first);
+  uint16_t crc = crc16(&settings, first);
+  if (moved) {
+    hal::storageRead(sizeof header + first, &settings.references, sizeof settings.references);
+    crc = crc16(&settings.references, sizeof settings.references, crc);
+  }
+  if (crc != header.crc) {
     defaults(settings);
     return false;
   }
-  savedBytes = header.size;
+  savedBytes = first;
   savedCrc = crc16(&settings, kPrefix);
   // Text from storage is ended, whatever it holds.
   settings.controller.name[kNameLength] = '\0';

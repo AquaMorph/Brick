@@ -1229,6 +1229,36 @@ fn every_motor_is_keyed_where_it_is_at_once() {
         d.at(1) == Some(0) && d.at(2) == Some(0) && d.at_rest()
     });
 
+    // Steps picked in a lane are saved on its controller, which then says
+    // how far the lane moves it, whatever was picked before (MC10, MF11).
+    let kept = |d: &Driver| {
+        let config = &d.controller().snapshot().axes[&1];
+        ["small", "large"].map(|key| {
+            let field = config.fields.iter().find(|(k, _)| k == key);
+            field.map(|(_, value)| value.clone()).unwrap_or_default()
+        })
+    };
+    assert_eq!(kept(&d), ["-", "-"]);
+    d.pick_small(&d.starting("Motor 1 · +"), "10");
+    let small = d.starting("Motor 1 · −10 ");
+    d.right_click(&small);
+    d.press(&t!("moco-jog-keep"));
+    d.until("the steps kept", |d| {
+        kept(d) == ["10".to_owned(), "1000".to_owned()] && d.tab.keeping.is_empty()
+    });
+    d.rig
+        .controllers_mut()
+        .all_mut()
+        .next()
+        .unwrap()
+        .setup(vec!["config 1 small=5 large=50".into()]);
+    d.until("the controller's steps", |d| {
+        kept(d) == ["5".to_owned(), "50".to_owned()]
+    });
+    d.pass(Vec::new());
+    d.starting("Motor 1 · +5 ");
+    d.starting("Motor 1 · +50 ");
+
     // Dragging the bottom edge of one lane resizes them all, and once they
     // are too short for the steps those are hidden, but not the rest.
     let drawn = |d: &mut Driver, start: &str| {

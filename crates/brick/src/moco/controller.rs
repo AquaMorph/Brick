@@ -21,8 +21,8 @@ use crate::project_settings::{CARD_MARGIN, card, divider, primary, secondary, se
 /// The Controllers dialog's width.
 const WIDTH: f32 = 756.0;
 
-/// Room for the nine rows and three titles in the taller motor column.
-const PAGE_HEIGHT: f32 = 442.0;
+/// Room for the ten rows and two titles in the taller motor column.
+const PAGE_HEIGHT: f32 = 446.0;
 
 /// Width of the controller's name and jog time, beside Name It.
 const CONTROLLER_FIELD_WIDTH: f32 = 220.0;
@@ -34,7 +34,10 @@ const FIELD_WIDTH: f32 = 140.0;
 const SWITCHES: [&str; 3] = ["steplow", "reverse", "enhigh"];
 
 /// Settings that may be left empty, as `-` (MF11, MF13).
-const OPTIONAL: [&str; 3] = ["en", "unit", "name"];
+const OPTIONAL: [&str; 5] = ["en", "unit", "name", "small", "large"];
+
+/// How far a lane's buttons move a motor, in its unit (MC10, MF11).
+const LANE_STEPS: [&str; 2] = ["small", "large"];
 
 /// The settings that are words rather than numbers.
 const TEXTS: [&str; 2] = ["unit", "name"];
@@ -795,7 +798,7 @@ impl Dialog {
                 group(
                     left,
                     t!("moco-settings-display"),
-                    &["name", "unit", "scale"],
+                    &["name", "unit", "scale", "small", "large"],
                 );
                 let measurement = self.measurements.entry(number).or_default();
                 let supported = config.fields.iter().any(|(key, _)| key == "scale")
@@ -1230,13 +1233,22 @@ fn setting_group(
     section(ui, &title);
     card(ui, |ui| {
         for (index, &key) in keys.iter().enumerate() {
-            if !values.contains_key(key) {
+            // The large step is in the small one's row.
+            if !values.contains_key(key) || key == LANE_STEPS[1] {
                 continue;
             }
             if index > 0 {
                 divider(ui);
             }
-            let (label, hint) = setting_label(key);
+            let steps = key == LANE_STEPS[0];
+            let (label, hint) = if steps {
+                (
+                    t!("moco-setting-steps-row"),
+                    t!("moco-setting-steps-row-hint"),
+                )
+            } else {
+                setting_label(key)
+            };
             ui.horizontal(|ui| {
                 ui.set_min_height(36.0);
                 ui.spacing_mut().item_spacing.x = 8.0;
@@ -1248,6 +1260,17 @@ fn setting_group(
                 ui.spacing_mut().interact_size.y = 23.0;
                 if key == "unit" {
                     unit_field(ui, values, &label, &hint);
+                } else if steps {
+                    let width = (FIELD_WIDTH - ui.spacing().item_spacing.x) / 2.0;
+                    for key in LANE_STEPS {
+                        if let Some(value) = values.get_mut(key) {
+                            let (label, hint) = setting_label(key);
+                            setting_field(ui, key, value, &label, &hint, width);
+                        }
+                    }
+                    let unit = values.get("unit").filter(|unit| *unit != "-");
+                    let unit = unit.cloned().unwrap_or_else(|| t!("moco-setting-steps"));
+                    ui.label(dim(unit).size(12.0));
                 } else if let Some(value) = values.get_mut(key) {
                     setting_field(ui, key, value, &label, &hint, FIELD_WIDTH);
                 }
@@ -1346,6 +1369,13 @@ fn unit_field(ui: &mut egui::Ui, values: &mut BTreeMap<String, String>, label: &
         {
             *scale = converted;
         }
+        // They stay as long, or suit the new unit when it measures something
+        // else.
+        for key in LANE_STEPS {
+            if let Some(step) = values.get_mut(key) {
+                *step = convert(step, &to, &unit).unwrap_or_else(|| "-".to_owned());
+            }
+        }
         values.insert("unit".into(), to);
     }
 }
@@ -1435,6 +1465,11 @@ fn setting_field(
             .add(
                 egui::TextEdit::singleline(&mut text)
                     .margin(Margin::symmetric(8, 4))
+                    .hint_text(match key {
+                        "small" => t!("moco-setting-small-short"),
+                        "large" => t!("moco-setting-large-short"),
+                        _ => String::new(),
+                    })
                     .desired_width(width),
             )
             .on_hover_text(hint);
@@ -1486,6 +1521,8 @@ fn setting_label(key: &str) -> (String, String) {
         "max" => (t!("moco-setting-max"), t!("moco-setting-max-hint")),
         "scale" => (t!("moco-setting-scale"), t!("moco-setting-scale-hint")),
         "unit" => (t!("moco-setting-unit"), t!("moco-setting-unit-hint")),
+        "small" => (t!("moco-setting-small"), t!("moco-setting-small-hint")),
+        "large" => (t!("moco-setting-large"), t!("moco-setting-large-hint")),
         "name" => (t!("moco-setting-name"), t!("moco-setting-name-hint")),
         _ => (key.to_owned(), t!("moco-setting-other-hint", key = key)),
     }
@@ -1716,6 +1753,24 @@ mod unit_tests {
         field.press(&t!("moco-unit-none"));
         assert_eq!(field.has(), ("-", "2032"));
         assert!(unit_note(&before, &field.values).is_none());
+    }
+
+    /// MC11: a lane's steps stay as long in another unit, and are left to
+    /// suit one they do not convert to.
+    #[test]
+    fn a_unit_picked_takes_the_lanes_steps_with_it() {
+        let mut field = Field::new("mm", "80");
+        field.values.insert("small".into(), "5".into());
+        field.values.insert("large".into(), "-".into());
+        field.press("Unit");
+        field.press(&item("cm"));
+        assert_eq!(field.has().0, "cm");
+        assert_eq!(field.values["small"], "0.5");
+        assert_eq!(field.values["large"], "-");
+        field.press("Unit");
+        field.press(&item("deg"));
+        assert_eq!(field.has().0, "deg");
+        assert_eq!(field.values["small"], "-");
     }
 
     #[test]
