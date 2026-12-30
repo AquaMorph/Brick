@@ -335,7 +335,7 @@ static KEYS: [FirmwareKey; 61] = [
     // On the Animation tab.
     key("CAPTURE_COUNT", Key::C, &[Command::CaptureCustom]),
     key("REMOVE_PREVIOUS", Key::B, &[Command::RemovePrevious]),
-    key("REPLACE", Key::P, &[Command::Replace]),
+    key("REPLACE", Key::P, &[Command::MocoMoveRig, Command::Replace]),
     key("LOOP", Key::L, &[Command::Loop]),
     key("LAST_FRAMES", Key::Backspace, &[Command::LastFrames]),
     key("HIGH_RES", Key::H, &[Command::HighRes]),
