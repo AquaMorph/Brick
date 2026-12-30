@@ -1264,6 +1264,136 @@ fn a_linked_pad_stops_the_rig_without_the_keyboard() {
     t.until("the rig to rest", resting);
 }
 
+/// Where the rig's first motor is, once its Home is where it starts.
+fn first_motor(app: &BrickApp) -> Option<i64> {
+    let snapshot = app.rig.controllers().all().next()?.snapshot();
+    snapshot.positions.get(&1).copied()
+}
+
+/// A rig whose first motor was called home at 0 and then sent to `at`.
+fn away_from_home(at: i64) -> Option<TestApp> {
+    let mut t = with_rig()?;
+    let controller = t.app.rig.controllers().all().next().unwrap();
+    controller.set_home(std::iter::once(1));
+    t.until("the home", |a| {
+        let snapshot = a.rig.controllers().all().next().unwrap().snapshot();
+        snapshot.home.get(&1) == Some(&0)
+    });
+    if at != 0 {
+        let controller = t.app.rig.controllers_mut().all_mut().next().unwrap();
+        controller.move_to(std::collections::BTreeMap::from([(1, at)]));
+        t.until("the rig away", |a| resting(a) && first_motor(a) == Some(at));
+    }
+    Some(t)
+}
+
+/// Asks the window to close, and gives the dialog, if any, time to show.
+fn close(t: &mut TestApp) {
+    t.close = true;
+    t.step(vec![]);
+    t.step(vec![]);
+}
+
+/// MC21: a rig at Home, one never given a Home, and no rig at all close
+/// without a question.
+#[test]
+fn closing_with_the_rig_at_home_asks_nothing() {
+    let mut t = TestApp::new();
+    close(&mut t);
+    assert!(t.closed);
+    let Some(mut t) = away_from_home(0) else {
+        return;
+    };
+    t.file(FileAction::Quit);
+    t.step(vec![]);
+    t.step(vec![]);
+    assert!(t.closed);
+}
+
+/// MC21: closing with a motor away from Home asks first, also with the
+/// Animation tab leading the rig, and Return Home and Close closes the
+/// program once the motor is there.
+#[test]
+fn closing_returns_the_rig_to_home_first() {
+    let Some(mut t) = away_from_home(400) else {
+        return;
+    };
+    close(&mut t);
+    assert!(!t.closed);
+    assert!(t.says(&t!("moco-leave-title")));
+    // Canceled, nothing moves and the program goes on.
+    t.click("Cancel");
+    assert!(t.app.leaving.is_none());
+    assert_eq!(first_motor(&t.app), Some(400));
+
+    // The Animation tab would send the motor to its key.
+    let shot = t.take.shot_id();
+    let controller = t.app.rig.controllers_mut().all_mut().next().unwrap();
+    controller.setup(vec!["config name=sim".into()]);
+    t.until("the name", |a| a.rig.controller("sim").is_ok());
+    let axis = project::Axis {
+        settle: 0.0,
+        motor: Some(project::Motor::new("sim", 1)),
+        ..project::Axis::new(project::AxisKind::Motor, "Pan".into())
+    };
+    let axis = t.edit().add_axis(axis).unwrap();
+    let mut moco = project::ShotMoco::default();
+    let (frame, value, fade) = (1, 400.0, project::Fade::Linear);
+    moco.set_key(axis, project::MocoKey { frame, value, fade });
+    t.edit().set_moco(shot, moco).unwrap();
+    t.step(vec![]);
+
+    close(&mut t);
+    t.click("Return Home and Close");
+    let started = Instant::now();
+    while !t.closed {
+        assert!(started.elapsed() < Duration::from_secs(10), "never closed");
+        t.step(vec![]);
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(first_motor(&t.app), Some(0));
+    t.ok();
+}
+
+/// MC21: Close Anyway closes at once and moves nothing.
+#[test]
+fn closing_anyway_leaves_the_rig_where_it_is() {
+    let Some(mut t) = away_from_home(400) else {
+        return;
+    };
+    close(&mut t);
+    // Asked to close again, it still asks.
+    close(&mut t);
+    assert!(!t.closed);
+    t.click("Close Anyway");
+    t.step(vec![]);
+    assert!(t.closed);
+    assert_eq!(first_motor(&t.app), Some(400));
+}
+
+/// MC21: an emergency stop on the way home keeps the program open, and the
+/// rig is not sent again while it is held.
+#[test]
+fn an_emergency_stop_on_the_way_home_keeps_the_program_open() {
+    let Some(mut t) = away_from_home(400) else {
+        return;
+    };
+    send_away(&mut t);
+    close(&mut t);
+    t.click("Return Home and Close");
+    t.until("the way home", |a| !resting(a));
+    t.press(Key::F12);
+    t.until("the rig to rest", resting);
+    t.until("the question", |a| {
+        matches!(a.leaving, Some(Leaving::Asking(Some(_))))
+    });
+    t.step(vec![]);
+    assert!(!t.closed);
+    assert!(t.button("Return Home and Close").disabled);
+    t.click("Cancel");
+    assert!(t.app.leaving.is_none());
+}
+
 /// MC16: a capture waiting for the rig is given up, and its series ends.
 #[test]
 fn an_emergency_stop_gives_up_the_capture_waiting() {

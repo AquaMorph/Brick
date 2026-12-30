@@ -636,6 +636,44 @@ impl Rig {
         }
     }
 
+    /// Whether a motor of any connected controller is away from its Home, or
+    /// still moving (MC21). One without a Home its limits let it reach has
+    /// nowhere to go, so it does not count.
+    pub fn away(&self) -> bool {
+        self.controllers
+            .all()
+            .any(|c| way_home(&c.snapshot()).is_some())
+    }
+
+    /// Sends every motor that is away to its Home (MC21). Returns the moves,
+    /// each by its controller's port and its id.
+    pub fn go_home(&mut self) -> Vec<(String, u64)> {
+        self.forget_project();
+        self.controllers
+            .all_mut()
+            .filter_map(|controller| {
+                let homes = way_home(&controller.snapshot())?;
+                let id = controller.move_to(homes);
+                Some((controller.port().to_owned(), id))
+            })
+            .collect()
+    }
+
+    /// Whether every one of `moves` arrived, or why one cannot.
+    pub fn arrived(&self, moves: &[(String, u64)]) -> Result<bool, String> {
+        let mut arrived = true;
+        for (port, id) in moves {
+            let controller = self.controllers.on_port(port);
+            match controller.and_then(|c| c.move_state(*id)) {
+                Some(MoveState::Done(_)) => {}
+                Some(MoveState::Waiting | MoveState::Running { .. }) => arrived = false,
+                Some(MoveState::Failed(why)) => return Err(why),
+                None => return Err(t!("moco-error-not-connected")),
+            }
+        }
+        Ok(arrived)
+    }
+
     /// Forgets where the rig was sent, as when the camera changes. The
     /// motors are found where they are when next sent.
     pub fn forget(&mut self) {
@@ -651,6 +689,31 @@ impl Rig {
         self.forget();
         self.by_hand.clear();
     }
+}
+
+/// Where a controller's motors go to be home, if any is away or moving
+/// (MC21).
+fn way_home(snapshot: &Snapshot) -> Option<BTreeMap<u8, i64>> {
+    if snapshot.link != Link::Connected {
+        return None;
+    }
+    let homes: BTreeMap<u8, i64> = snapshot
+        .home
+        .iter()
+        .filter(|(axis, at)| {
+            snapshot.positions.contains_key(axis)
+                && snapshot
+                    .axes
+                    .get(axis)
+                    .is_some_and(|c| c.ready && (c.min..=c.max).contains(at))
+        })
+        .map(|(axis, at)| (*axis, *at))
+        .collect();
+    let moving = snapshot.motion != Motion::Idle;
+    let away = homes
+        .iter()
+        .any(|(axis, at)| moving || snapshot.positions.get(axis) != Some(at));
+    away.then_some(homes)
 }
 
 #[cfg(test)]
