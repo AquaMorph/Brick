@@ -73,9 +73,11 @@ impl Preview {
         (self.frames.len(), self.end - self.from)
     }
 
-    /// Whether it was taken of these keys and axes.
+    /// Whether it was taken of these keys and axes, in any order.
     pub(super) fn is_of(&self, moco: &ShotMoco, axes: &[Axis]) -> bool {
-        self.moco == *moco && self.axes == axes
+        self.moco == *moco
+            && self.axes.len() == axes.len()
+            && axes.iter().all(|axis| self.axes.contains(axis))
     }
 
     /// Takes the next frame once the rig is in position for it: sends the

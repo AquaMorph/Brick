@@ -17,7 +17,7 @@ use crate::empty;
 use crate::file_dialog;
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
-    self, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT, TransportButton, history_buttons,
+    self, LaneDrag, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT, TransportButton, history_buttons,
     lane_height_of, transport_buttons,
 };
 use crate::media::Media;
@@ -158,6 +158,8 @@ enum Change {
     Reference(Reference),
     RemoveClip(String),
     RemoveReference,
+    /// Moves a sound's lane to be the one at a place (AU3).
+    MoveLane(Item, usize),
     /// Something about the characters and their mouths (AU18).
     Character(CharacterChange),
 }
@@ -219,6 +221,10 @@ pub struct AudioTab {
     drag: Option<Drag>,
     /// The mouth being dragged to another frame (AU18).
     mouth_drag: Option<MouthDrag>,
+    /// The sound whose lane is dragged among the others (AU3).
+    lane_drag: Option<LaneDrag<Item>>,
+    /// The character whose band is dragged among the others, by id (AU18).
+    band_drag: Option<LaneDrag<u32>>,
     /// The character picked, whose mouths are marked, by id (AU18).
     speaker: Option<u32>,
     /// A character was just added, so their name takes the keyboard.
@@ -259,6 +265,8 @@ impl Default for AudioTab {
             selected: None,
             drag: None,
             mouth_drag: None,
+            lane_drag: None,
+            band_drag: None,
             speaker: None,
             name_new: false,
             commands: Vec::new(),
@@ -316,6 +324,8 @@ impl AudioTab {
         self.commands.clear();
         self.drag = None;
         self.mouth_drag = None;
+        self.lane_drag = None;
+        self.band_drag = None;
     }
 
     /// Saves the settings still being typed, as when another tab or shot is
@@ -618,6 +628,13 @@ impl AudioTab {
                         .remove_reference(id)
                         .map(|files| trashed.extend(files))
                 }
+                Change::MoveLane(item, to) => {
+                    let file = match &item {
+                        Item::Reference => None,
+                        Item::Clip(file) => Some(file.as_str()),
+                    };
+                    project.move_audio_lane(id, file, to)
+                }
                 Change::Character(change) => {
                     // From the characters as the change before left them.
                     let mut characters = (project.shot(id))
@@ -773,6 +790,8 @@ impl AudioTab {
         }
         self.drag = None;
         self.mouth_drag = None;
+        self.lane_drag = None;
+        self.band_drag = None;
         self.held = None;
         edit.trashed = project
             .restore_audio(id, to.clone(), &mut edit.trashed)
@@ -786,9 +805,10 @@ impl AudioTab {
                 self.timeline.playhead = frame as usize - 1;
                 self.timeline.reveal = true;
             }
-        } else {
-            // Select what changed, when it is still there.
-            self.selected = changed(&from, &to);
+        } else if from.characters == to.characters {
+            // Select what changed, when it is still there. Characters in
+            // another order leave the sound selected.
+            self.selected = changed(&from, &to).or_else(|| moved_lane(&from, &to));
         }
         self.known = project.shot(id).map(Known::of);
         Ok(())
@@ -819,7 +839,7 @@ impl AudioTab {
     /// Selects the sound of the lane above or below, as clicking its header
     /// does, unless one is being dragged (AU16).
     fn select_beside(&mut self, lanes: &[Lane], below: bool) {
-        if self.drag.is_some() {
+        if self.drag.is_some() || self.lane_drag.is_some() {
             return;
         }
         let items = lanes.iter().map(|(item, _, _)| item);
@@ -836,7 +856,11 @@ impl AudioTab {
     /// drag in progress (AU16).
     fn edit_selected(&mut self, command: Command, audio: &ShotAudio, changes: &mut Vec<Change>) {
         if command == Command::AudioDeselect {
-            if self.drag.take().is_none() && self.mouth_drag.take().is_none() {
+            if self.drag.take().is_none()
+                && self.mouth_drag.take().is_none()
+                && self.lane_drag.take().is_none()
+                && self.band_drag.take().is_none()
+            {
                 self.selected = None;
             }
             return;
@@ -1138,7 +1162,12 @@ impl Item {
 /// The sound a change from `from` to `to` changed, if `to` still has it:
 /// the reference video, or else the first audio file changed.
 fn changed(from: &ShotAudio, to: &ShotAudio) -> Option<Item> {
-    if to.reference.is_some() && to.reference != from.reference {
+    // Which lane it is on changes with the others' too.
+    let settings = |audio: &ShotAudio| {
+        let reference = audio.reference.clone();
+        reference.map(|r| Reference { lane: 0, ..r })
+    };
+    if to.reference.is_some() && settings(to) != settings(from) {
         return Some(Item::Reference);
     }
     to.clips
@@ -1147,10 +1176,35 @@ fn changed(from: &ShotAudio, to: &ShotAudio) -> Option<Item> {
         .map(|clip| Item::Clip(clip.file.clone()))
 }
 
-/// The lanes of the shot's sounds: the reference video, then each audio
-/// file.
+/// The sound whose lane a change from `from` to `to` moved among the others,
+/// if that is what it did (AU3).
+fn moved_lane(from: &ShotAudio, to: &ShotAudio) -> Option<Item> {
+    let (from, to) = (from.lanes(), to.lanes());
+    if from == to {
+        return None;
+    }
+    let moved = to.iter().find(|lane| {
+        let others = |all: &[Option<&str>]| -> Vec<Option<String>> {
+            (all.iter().filter(|other| other != lane))
+                .map(|other| other.map(str::to_owned))
+                .collect()
+        };
+        from.contains(lane) && others(&from) == others(&to)
+    })?;
+    Some(moved.map_or(Item::Reference, |file| Item::Clip(file.to_owned())))
+}
+
+/// The lanes of the shot's sounds, the reference video's among the audio
+/// files' where it was put.
 fn lanes_of(audio: &ShotAudio, media: &Media, fps: u32) -> Vec<Lane> {
     let mut lanes = Vec::new();
+    for clip in &audio.clips {
+        let len = media
+            .sound(&SoundKey::Clip(clip.file.clone()))
+            .and_then(Slot::ready)
+            .map(|s| frames_of(s.frames() as u64, fps));
+        lanes.push((Item::Clip(clip.file.clone()), clip.frame, len));
+    }
     if let Some(reference) = &audio.reference {
         let len = match media.video() {
             Some((Slot::Ready(video), _)) => Some(video.len()),
@@ -1160,14 +1214,8 @@ fn lanes_of(audio: &ShotAudio, media: &Media, fps: u32) -> Vec<Lane> {
                 .filter(|s| s.frames() > 0)
                 .map(|s| frames_of(s.frames() as u64, fps)),
         };
-        lanes.push((Item::Reference, reference.frame, len));
-    }
-    for clip in &audio.clips {
-        let len = media
-            .sound(&SoundKey::Clip(clip.file.clone()))
-            .and_then(Slot::ready)
-            .map(|s| frames_of(s.frames() as u64, fps));
-        lanes.push((Item::Clip(clip.file.clone()), clip.frame, len));
+        let place = reference.lane.min(lanes.len());
+        lanes.insert(place, (Item::Reference, reference.frame, len));
     }
     lanes
 }

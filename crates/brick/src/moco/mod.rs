@@ -17,7 +17,7 @@ use crate::direct::{details_panel, dim, no_take, panel_frame};
 use crate::empty;
 use crate::keymap::{self, Command, Group};
 use crate::lane_timeline::{
-    self, KeyedCommands, KeyedHints, LaneTimeline, history_buttons, lane_height_of,
+    self, KeyedCommands, KeyedHints, LaneDrag, LaneTimeline, history_buttons, lane_height_of,
 };
 use crate::nudge::{self, Nudged};
 use crate::theme;
@@ -174,6 +174,11 @@ enum Change {
     AddAxis(Axis),
     SetAxis(Axis),
     RemoveAxis(u32),
+    /// Moves an axis's lane to be the one at `to` (MC3).
+    MoveAxis {
+        axis: u32,
+        to: usize,
+    },
 }
 
 /// A key being changed in the details, from pressing a slider or field
@@ -269,6 +274,8 @@ pub struct MocoTab {
     /// The selected axis's key whose details show, by its frame.
     key: Option<u32>,
     drag: Option<Drag>,
+    /// The axis whose lane is dragged among the others, by id (MC3).
+    lane_drag: Option<LaneDrag<u32>>,
     side: Side,
     curves: curves::Editor,
     held: Option<Held>,
@@ -327,6 +334,7 @@ impl Default for MocoTab {
             axis: None,
             key: None,
             drag: None,
+            lane_drag: None,
             side: Side::default(),
             curves: curves::Editor::default(),
             held: None,
@@ -376,6 +384,7 @@ impl MocoTab {
             self.held = None;
         }
         self.drag = None;
+        self.lane_drag = None;
         self.jog = self.jog.fresh();
         self.move_rig = false;
         if let Some(preview) = &mut self.preview {
@@ -427,7 +436,7 @@ impl MocoTab {
     /// Selects the axis of the lane above or below, as clicking its header
     /// does, unless something is being changed (MC3).
     fn select_beside(&mut self, axes: &[Axis], moco: &ShotMoco, below: bool) {
-        if self.drag.is_some() || self.held.is_some() {
+        if self.drag.is_some() || self.lane_drag.is_some() || self.held.is_some() {
             return;
         }
         let ids = axes.iter().map(|axis| axis.id);
@@ -999,6 +1008,11 @@ impl MocoTab {
                         errors.push(t!("error-save-axis", error = e.to_string()));
                     }
                 }
+                Change::MoveAxis { axis, to } => {
+                    if let Err(e) = project.move_axis(axis, to) {
+                        errors.push(t!("error-save-axis", error = e.to_string()));
+                    }
+                }
                 Change::RemoveAxis(axis) => {
                     if let Err(e) = project.remove_axis(axis) {
                         errors.push(t!("error-remove-axis", error = e.to_string()));
@@ -1182,7 +1196,7 @@ impl MocoTab {
                 return;
             }
             Command::MocoDeselect => {
-                if self.drag.take().is_none() {
+                if self.drag.take().is_none() && self.lane_drag.take().is_none() {
                     self.key = None;
                 }
                 return;

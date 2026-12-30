@@ -28,6 +28,7 @@ The top waveform shows the combined **mix**. Below it, each audio file and the r
 - Each lane's header has the sound's name, its volume, and its **mute** and **solo** buttons. Click it to select the sound.
 - The ruler marks seconds and frames, and where the take's frames end and the X-sheet's planned length.
 - Zoom with the slider, by pinching, or by scrolling with {{< kbd "Ctrl" >}} held ({{< kbd "Cmd" >}} on macOS). **Fit** shows the whole shot.
+- Drag a lane's header up or down to change the order of the lanes.
 - Drag the bottom edge of a lane's header to make every lane taller or shorter.
 
 ## Lip sync

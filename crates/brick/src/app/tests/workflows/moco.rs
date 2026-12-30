@@ -1024,3 +1024,30 @@ fn the_status_bar_stays_as_it_is_while_the_rig_moves() {
     t.press(Key::F12);
     t.until("the rig to rest", resting);
 }
+
+/// MC3: axes' lanes are dragged into another order by their headers, which
+/// the project keeps.
+#[test]
+fn lanes_are_dragged_into_another_order() {
+    let mut t = TestApp::new();
+    let axes = [("Pan", 1), ("Tilt", 2), ("Slide", 3)];
+    for (name, motor) in axes {
+        let mut axis = project::Axis::new(project::AxisKind::Motor, name.into());
+        axis.motor = Some(project::Motor::new("rig", motor));
+        t.edit().add_axis(axis).unwrap();
+    }
+    t.tab(Tab::Moco);
+    let names = |t: &TestApp| -> Vec<String> {
+        let axes = t.project().axes().iter();
+        axes.map(|axis| axis.name.clone()).collect()
+    };
+    let hint = t!("moco-header-hint");
+    t.drag_header(&hint, (0, 2), true);
+    assert_eq!(names(&t), ["Pan", "Tilt", "Slide"]);
+    t.drag_header(&hint, (0, 2), false);
+    assert_eq!(names(&t), ["Tilt", "Slide", "Pan"]);
+    t.drag_header(&hint, (1, 0), false);
+    assert_eq!(names(&t), ["Slide", "Tilt", "Pan"]);
+    t.reopen();
+    assert_eq!(names(&t), ["Slide", "Tilt", "Pan"]);
+}

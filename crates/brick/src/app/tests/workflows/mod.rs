@@ -242,6 +242,36 @@ impl TestApp {
         self.step(vec![Event::PointerGone]);
     }
 
+    /// Drags the header of a lane with `hint` from place `from` among them
+    /// to place `to`, or cancels it with Escape before letting go.
+    fn drag_header(&mut self, hint: &str, (from, to): (usize, usize), cancel: bool) {
+        self.step(vec![]);
+        let mut rows: Vec<_> = (self.drawn.iter())
+            .filter(|w| w.name.ends_with(hint))
+            .map(|w| w.rect)
+            .collect();
+        rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        // By its name, clear of the buttons under it.
+        let at = |row: egui::Rect| row.left_top() + egui::vec2(20.0, 8.0);
+        self.drag((at(rows[from]), at(rows[to])), cancel);
+    }
+
+    /// Drags from one point to another, or cancels it with Escape before
+    /// letting go.
+    fn drag(&mut self, (from, to): (egui::Pos2, egui::Pos2), cancel: bool) {
+        self.step(vec![Event::PointerMoved(from)]);
+        self.step(vec![ui_test::button(from, true)]);
+        for part in [0.5, 1.0] {
+            self.step(vec![Event::PointerMoved(from.lerp(to, part))]);
+        }
+        self.step(vec![]);
+        if cancel {
+            self.press(Key::Escape);
+        }
+        self.step(vec![ui_test::button(to, false)]);
+        self.step(vec![Event::PointerGone]);
+    }
+
     fn capture(&mut self) {
         let take = self.project().active().unwrap();
         let count = self.project().take(take).unwrap().frames().len();

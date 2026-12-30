@@ -82,12 +82,21 @@ impl AudioTab {
         span: Span,
         changes: &mut Vec<Change>,
     ) {
+        // The lanes and the bands as they are while one is dragged.
+        let mut lanes = lanes.to_vec();
+        LaneDrag::arrange(&mut self.lane_drag, &mut lanes, |lane, item| {
+            lane.0 == *item
+        });
+        let lanes = lanes.as_slice();
         // A band for each character, or the one the first is marked on.
-        let bands: Vec<Option<&Character>> = if audio.characters.is_empty() {
+        let mut bands: Vec<Option<&Character>> = if audio.characters.is_empty() {
             vec![None]
         } else {
             audio.characters.iter().map(Some).collect()
         };
+        LaneDrag::arrange(&mut self.band_drag, &mut bands, |band, id| {
+            band.is_some_and(|character| character.id == *id)
+        });
         let reach = self.timeline.reach(span.frames(), fps);
         let pinned = RULER_HEIGHT + MIX_HEIGHT + LANE_GAP;
         let selected = (lanes.iter())
@@ -149,10 +158,12 @@ impl AudioTab {
             );
             self.mix_band(ui, mix, media.waveform(), fps, left);
 
-            let hovered = self
-                .timeline
-                .hovered(ui, clip, left)
-                .filter(|_| self.drag.is_none() && self.mouth_drag.is_none());
+            let hovered = self.timeline.hovered(ui, clip, left).filter(|_| {
+                self.drag.is_none()
+                    && self.mouth_drag.is_none()
+                    && self.lane_drag.is_none()
+                    && self.band_drag.is_none()
+            });
             self.timeline
                 .paint_marks(ui, area, below, left, (span.take, span.planned), hovered);
             // The ruler stays at the top as the lanes scroll under it.
@@ -164,6 +175,21 @@ impl AudioTab {
             self.headers(
                 ui, lanes, &bands, audio, mouths_top, lanes_top, ruler, mix, changes,
             );
+            let places = (lanes_top, self.lane_height + LANE_GAP, lanes.len());
+            if let Some((item, to)) =
+                LaneDrag::follow(&mut self.lane_drag, ui, places, mix.bottom())
+            {
+                changes.push(Change::MoveLane(item, to));
+            }
+            let places = (mouths_top, MOUTHS_HEIGHT, bands.len());
+            if let Some((character, to)) =
+                LaneDrag::follow(&mut self.band_drag, ui, places, mix.bottom())
+            {
+                changes.push(Change::Character(CharacterChange::Reorder {
+                    character,
+                    to,
+                }));
+            }
         });
         self.timeline.scrolled(&output);
     }
@@ -343,7 +369,8 @@ impl AudioTab {
     /// The column at the left of the timeline, pinned as it scrolls
     /// across: a header for the mix and the mouths, and for each lane its sound's name,
     /// volume, and mute and solo buttons (AU5, AU15). Clicking a lane's
-    /// header selects its sound.
+    /// header selects its sound, and dragging it moves the lane among the
+    /// others (AU3).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn headers(
         &mut self,
@@ -370,7 +397,7 @@ impl AudioTab {
             ));
             if row.bottom() > shown_from {
                 let picked = character.is_some() && character.map(|c| c.id) == speaker;
-                self.mouth_header(ui, row, character, picked);
+                self.mouth_header(ui, row, shown_from, character, picked);
             }
         }
         for (item, _, _) in lanes {
@@ -382,7 +409,7 @@ impl AudioTab {
             if row.bottom() <= shown_from {
                 continue;
             }
-            self.lane_header(ui, row, item, audio, row.top() >= shown_from, changes);
+            self.lane_header(ui, row, item, audio, shown_from, changes);
         }
         // The mix's header, and the corner over it beside the ruler.
         let painter = ui.painter();
@@ -421,16 +448,17 @@ impl AudioTab {
     }
 
     /// A lane's header: its sound's name and volume, and mute and solo
-    /// buttons when `buttons` (AU5, AU15).
+    /// buttons unless its top is above `shown_from` (AU5, AU15).
     pub(super) fn lane_header(
         &mut self,
         ui: &mut egui::Ui,
         row: Rect,
         item: &Item,
         audio: &ShotAudio,
-        buttons: bool,
+        shown_from: f32,
         changes: &mut Vec<Change>,
     ) {
+        let buttons = row.top() >= shown_from;
         let (name, icon, volume, heard) = match item {
             Item::Reference => {
                 let reference = audio.reference.as_ref();
@@ -454,10 +482,13 @@ impl AudioTab {
         let soloed = self.solo.contains(item);
         let selected = self.selected.as_ref() == Some(item);
         let id = egui::Id::unique(("audio_header", item.clone().name()));
-        let response = ui.interact(row, id, Sense::click());
-        if response.clicked() {
+        let in_view = lane_timeline::header_in_view(row, shown_from);
+        let response = ui.interact(in_view, id, Sense::click_and_drag());
+        let drag = LaneDrag::start(ui, &response, item.clone(), row);
+        if response.clicked() || drag.is_some() {
             self.selected = Some(item.clone());
         }
+        self.lane_drag = drag.or(self.lane_drag.take());
         let painter = ui.painter();
         lane_timeline::paint_header(painter, row, selected, response.hovered());
         let text = if heard {

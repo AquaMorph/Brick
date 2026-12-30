@@ -41,9 +41,12 @@ impl MocoTab {
         span: Span,
         changes: &mut Vec<Change>,
     ) {
+        // As they are while one is dragged.
+        let mut shown: Vec<&Axis> = axes.iter().collect();
+        LaneDrag::arrange(&mut self.lane_drag, &mut shown, |axis, id| axis.id == *id);
         let reach = self.timeline.reach(span.end(), fps);
         let pinned = RULER_HEIGHT + LANE_GAP;
-        let selected = (axes.iter().position(|axis| self.axis == Some(axis.id))).map(|at| {
+        let selected = (shown.iter().position(|axis| self.axis == Some(axis.id))).map(|at| {
             let top = pinned + at as f32 * (self.lane_height + LANE_GAP);
             top..top + self.lane_height
         });
@@ -58,9 +61,10 @@ impl MocoTab {
             let left = area.left() + HEADER_WIDTH;
             let clip = ui.clip_rect();
             let below = Rect::from_min_max(Pos2::new(left, area.top() + RULER_HEIGHT), area.max);
-            let mut top = below.top() + LANE_GAP;
+            let lanes_top = below.top() + LANE_GAP;
+            let mut top = lanes_top;
             let mut rows = Vec::new();
-            for axis in axes {
+            for &axis in &shown {
                 let lane = Rect::from_min_size(
                     Pos2::new(left, top),
                     Vec2::new(width - HEADER_WIDTH, self.lane_height),
@@ -71,10 +75,9 @@ impl MocoTab {
             }
             self.drag_key(ui, saved, axes, movers.rig, changes);
 
-            let hovered = self
-                .timeline
-                .hovered(ui, clip, left)
-                .filter(|_| self.drag.is_none() && !self.curves.dragging());
+            let hovered = self.timeline.hovered(ui, clip, left).filter(|_| {
+                self.drag.is_none() && self.lane_drag.is_none() && !self.curves.dragging()
+            });
             self.timeline
                 .paint_marks(ui, area, below, left, (span.take, span.planned), hovered);
             // The ruler stays at the top as the lanes scroll under it.
@@ -93,6 +96,12 @@ impl MocoTab {
                 if lane.bottom() > ruler.bottom() || self.jog.uses(axis.id) {
                     self.header(ui, lane, ruler.bottom(), axis, moco, movers, changes);
                 }
+            }
+            let places = (lanes_top, self.lane_height + LANE_GAP, axes.len());
+            if let Some((axis, to)) =
+                LaneDrag::follow(&mut self.lane_drag, ui, places, ruler.bottom())
+            {
+                changes.push(Change::MoveAxis { axis, to });
             }
             self.all_motors(ui, ruler, axes, moco, movers);
         });
@@ -334,7 +343,7 @@ impl MocoTab {
 
     /// An axis's header, at the left of its lane, pinned as the timeline
     /// scrolls across: its name and moving it by hand. Clicking it selects
-    /// the axis (MC2, MC3).
+    /// the axis, and dragging it moves its lane among the others (MC2, MC3).
     #[allow(clippy::too_many_arguments)]
     fn header(
         &mut self,
@@ -351,14 +360,16 @@ impl MocoTab {
             Vec2::new(HEADER_WIDTH, lane.height()),
         );
         let response = ui.interact(
-            row,
+            lane_timeline::header_in_view(row, top),
             egui::Id::unique(("moco_header", axis.id)),
-            Sense::click(),
+            Sense::click_and_drag(),
         );
-        if response.clicked() {
+        let drag = LaneDrag::start(ui, &response, axis.id, row);
+        if response.clicked() || drag.is_some() {
             self.axis = Some(axis.id);
             self.follow_frame(moco);
         }
+        self.lane_drag = drag.or(self.lane_drag.take());
         let selected = self.axis == Some(axis.id);
         lane_timeline::paint_header(ui.painter(), row, selected, response.hovered());
         response.on_hover_text(format!("{}\n{}", axis.name, t!("moco-header-hint")));

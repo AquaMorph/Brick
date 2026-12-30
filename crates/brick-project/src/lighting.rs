@@ -768,7 +768,7 @@ pub fn to_srgb(c: f32) -> f32 {
 }
 
 impl Project {
-    /// The lights on the set, in the order they were added (LT2).
+    /// The lights on the set, in the order of their lanes (LT2, LT5).
     pub fn lights(&self) -> &[Light] {
         &self.conf.lights
     }
@@ -806,6 +806,17 @@ impl Project {
             return Ok(());
         }
         self.change_conf(|conf| conf.lights[index] = light)
+    }
+
+    /// Moves a light's lane to be the one at `to`, or the last (LT5).
+    pub fn move_light(&mut self, id: u32, to: usize) -> super::Result<()> {
+        let Some(from) = self.conf.lights.iter().position(|l| l.id == id) else {
+            return Ok(());
+        };
+        if from == to {
+            return Ok(());
+        }
+        self.change_conf(|conf| super::audio::move_to(&mut conf.lights, from, to))
     }
 
     /// Takes a light off the set, with its keys in every shot (LT2).

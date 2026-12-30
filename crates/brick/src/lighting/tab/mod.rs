@@ -23,8 +23,8 @@ use crate::direct::{details_panel, dim, no_take, panel_frame};
 use crate::empty;
 use crate::keymap::{self, Clip, Command, Group, take_clips};
 use crate::lane_timeline::{
-    self, KeyedCommands, KeyedHints, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT, history_buttons,
-    lane_height_of,
+    self, KeyedCommands, KeyedHints, LaneDrag, LaneTimeline, MARKS_HEIGHT, RULER_HEIGHT,
+    history_buttons, lane_height_of,
 };
 use crate::nudge::{self, Nudged};
 use crate::theme;
@@ -158,6 +158,11 @@ enum Change {
     AddLight(Light),
     SetLight(Light),
     RemoveLight(u32),
+    /// Moves a light's lane to be the one at `to` (LT5).
+    MoveLight {
+        light: u32,
+        to: usize,
+    },
 }
 
 /// One change to a shot's keys, kept so it can be undone (LT10).
@@ -242,6 +247,8 @@ pub struct LightingTab {
     /// The height the lanes are being dragged to, until let go (LT8).
     resizing: Option<f32>,
     drag: Option<Drag>,
+    /// The light whose lane is dragged among the others, by id (LT5).
+    lane_drag: Option<LaneDrag<u32>>,
     marquee: Option<Marquee>,
     held: Vec<Held>,
     /// The keys last copied in the tab, for Paste in a lane's menu (LT15).
@@ -290,6 +297,7 @@ impl Default for LightingTab {
             lane_height: f32::from(Remembered::default().lane_height),
             resizing: None,
             drag: None,
+            lane_drag: None,
             marquee: None,
             held: Vec::new(),
             copied: None,
@@ -336,6 +344,7 @@ impl LightingTab {
             self.held.clear();
         }
         self.drag = None;
+        self.lane_drag = None;
         self.marquee = None;
     }
 
@@ -426,7 +435,11 @@ impl LightingTab {
     /// Selects the light of the lane above or below, as clicking its header
     /// does, unless something is being changed (LT5).
     fn select_beside(&mut self, project: &Project, lighting: &ShotLighting, below: bool) {
-        if self.drag.is_some() || self.marquee.is_some() || !self.held.is_empty() {
+        if self.drag.is_some()
+            || self.lane_drag.is_some()
+            || self.marquee.is_some()
+            || !self.held.is_empty()
+        {
             return;
         }
         let lights = project.lights().iter().map(|light| light.id);
@@ -894,6 +907,11 @@ impl LightingTab {
                 },
                 Change::SetLight(light) => {
                     if let Err(e) = project.set_light(light) {
+                        errors.push(t!("error-save-light", error = e.to_string()));
+                    }
+                }
+                Change::MoveLight { light, to } => {
+                    if let Err(e) = project.move_light(light, to) {
                         errors.push(t!("error-save-light", error = e.to_string()));
                     }
                 }

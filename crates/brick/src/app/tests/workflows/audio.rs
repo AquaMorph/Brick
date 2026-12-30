@@ -364,3 +364,57 @@ fn a_sound_moved_frame_by_frame_is_one_change() {
     assert_eq!(clip(&t, shot).frame, 1);
     t.ok();
 }
+
+/// AU3, AU18: lanes, the reference video's among them, and characters'
+/// bands are dragged into another order by their headers, each as one change
+/// (AU14), unless Escape cancels it (AU16).
+#[test]
+fn lanes_and_bands_are_dragged_into_another_order() {
+    let (mut t, shot) = with_sound();
+    let staged = t.dir.path().join("staged");
+    fs::write(&staged, brick_audio::wav(48_000, 1, &[9_000; 4_800])).unwrap();
+    t.edit()
+        .add_audio_clip(shot, &staged, "hum.wav", 1)
+        .unwrap();
+    fs::write(&staged, b"video").unwrap();
+    t.edit().set_reference(shot, &staged, "walk.mp4").unwrap();
+    t.step(vec![]);
+    t.step(vec![]);
+    // The video cannot be read, which does not matter here.
+    t.app.errors.clear();
+    let lanes = |t: &TestApp| -> Vec<String> {
+        let audio = t.project().shot(shot).unwrap().audio();
+        (audio.lanes().into_iter())
+            .map(|lane| lane.unwrap_or("video").to_owned())
+            .collect()
+    };
+    let hint = t!("audio-header-hint");
+    assert_eq!(lanes(&t), ["video", "line.wav", "hum.wav"]);
+    t.drag_header(&hint, (0, 2), true);
+    assert_eq!(lanes(&t), ["video", "line.wav", "hum.wav"]);
+    t.drag_header(&hint, (0, 2), false);
+    assert_eq!(lanes(&t), ["line.wav", "hum.wav", "video"]);
+    t.drag_header(&hint, (1, 0), false);
+    assert_eq!(lanes(&t), ["hum.wav", "line.wav", "video"]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(lanes(&t), ["line.wav", "hum.wav", "video"]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(lanes(&t), ["video", "line.wav", "hum.wav"]);
+
+    t.press(Key::Num3);
+    t.click(&t!("audio-add-character"));
+    t.press(Key::Enter);
+    let ids = |t: &TestApp| -> Vec<u32> { characters(t, shot).iter().map(|c| c.id).collect() };
+    let before = ids(&t);
+    let band = |t: &TestApp, number: usize| {
+        let name = t!("audio-character", number = number);
+        let header = t.drawn.iter().find(|w| w.name == name && w.on.is_some());
+        header.unwrap().rect.center()
+    };
+    t.step(vec![]);
+    let points = (band(&t, 2), band(&t, 1));
+    t.drag(points, false);
+    assert_eq!(ids(&t), [before[1], before[0]]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(ids(&t), before);
+}

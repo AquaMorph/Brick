@@ -26,6 +26,11 @@ pub const RULER_HEIGHT: f32 = 34.0;
 /// of the planned length are labeled clear of what is on the lanes.
 pub const MARKS_HEIGHT: f32 = 16.0;
 
+/// How near the top or bottom of the lanes in view one dragged by its
+/// header scrolls them, and how fast, in points a second.
+const DRAG_EDGE: f32 = 16.0;
+const DRAG_SCROLL: f32 = 500.0;
+
 /// How near a header's bottom edge the pointer resizes the lanes.
 const RESIZE_EDGE: f32 = 6.0;
 
@@ -114,6 +119,91 @@ pub fn lane_beside<T: PartialEq>(
         (None, false) => last,
     };
     Some(lanes.swap_remove(to))
+}
+
+/// A lane dragged by its header to another place among the others, which
+/// make room for it meanwhile (AU3, LT5, MC3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaneDrag<T> {
+    lane: T,
+    /// How far down the lane the pointer holds it.
+    grip: f32,
+    /// The place it is dragged to, once the pointer is followed.
+    to: Option<usize>,
+}
+
+impl<T> LaneDrag<T> {
+    /// A drag of `lane`, if one started on its header, drawn in `row`.
+    pub fn start(ui: &egui::Ui, header: &egui::Response, lane: T, row: Rect) -> Option<Self> {
+        if !header.drag_started_by(egui::PointerButton::Primary) {
+            return None;
+        }
+        let origin = ui.input(|i| i.pointer.press_origin())?;
+        Some(Self {
+            lane,
+            grip: origin.y - row.top(),
+            to: None,
+        })
+    }
+
+    /// Puts the lane dragged where it is dragged to among `lanes`, or ends
+    /// the drag when it is no longer one of them. `is` finds it.
+    pub fn arrange<L>(drag: &mut Option<Self>, lanes: &mut Vec<L>, is: impl Fn(&L, &T) -> bool) {
+        let Some(LaneDrag { lane, to, .. }) = drag else {
+            return;
+        };
+        match (lanes.iter().position(|l| is(l, lane)), *to) {
+            (Some(from), Some(to)) => brick_project::move_to(lanes, from, to),
+            (Some(_), None) => {}
+            (None, _) => *drag = None,
+        }
+    }
+
+    /// Follows the pointer with the lane dragged, one of `count` lanes
+    /// `pitch` apart from `lanes_top` down, scrolling them near the ends of
+    /// the view, whose top is covered down to `shown_from`. Once let go,
+    /// ends the drag and returns the lane and its new place.
+    pub fn follow(
+        drag: &mut Option<Self>,
+        ui: &egui::Ui,
+        (lanes_top, pitch, count): (f32, f32, usize),
+        shown_from: f32,
+    ) -> Option<(T, usize)> {
+        let held = drag.as_mut()?;
+        if let Some(pointer) = ui.ctx().pointer_latest_pos() {
+            let place = ((pointer.y - held.grip - lanes_top) / pitch).round();
+            // Clamped first, so the cast cannot overflow.
+            let to = place.clamp(0.0, count.saturating_sub(1) as f32) as usize;
+            if held.to.replace(to) != Some(to) {
+                ui.ctx().request_repaint();
+            }
+            let speed = if pointer.y < shown_from + DRAG_EDGE {
+                DRAG_SCROLL
+            } else if pointer.y > ui.clip_rect().bottom() - DRAG_EDGE {
+                -DRAG_SCROLL
+            } else {
+                0.0
+            };
+            if speed != 0.0 {
+                let by = speed * ui.input(|i| i.stable_dt).min(0.1);
+                let animation = egui::style::ScrollAnimation::none();
+                ui.scroll_with_delta_animation(Vec2::new(0.0, by), animation);
+                ui.ctx().request_repaint();
+            }
+        }
+        if ui.input(|i| i.pointer.primary_down()) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            return None;
+        }
+        let LaneDrag { lane, to, .. } = drag.take()?;
+        Some((lane, to?))
+    }
+}
+
+/// The part of a lane's header `row` under `shown_from`, where what is
+/// pinned over the lanes ends, so only what is in sight takes the pointer.
+pub fn header_in_view(row: Rect, shown_from: f32) -> Rect {
+    row.with_min_y(row.top().max(shown_from).min(row.bottom()))
 }
 
 impl LaneTimeline {

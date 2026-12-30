@@ -314,7 +314,7 @@ pub fn value_at(keys: &[MocoKey], frame: u32) -> Option<f32> {
 }
 
 impl Project {
-    /// The axes of the rig, in the order they were added (MC2).
+    /// The axes of the rig, in the order of their lanes (MC2, MC3).
     pub fn axes(&self) -> &[Axis] {
         &self.conf.axes
     }
@@ -403,6 +403,17 @@ impl Project {
                 .iter()
                 .any(|a| a.id != axis.id && a.motor.as_ref().is_some_and(|m| m.same(motor)))
         })
+    }
+
+    /// Moves an axis's lane to be the one at `to`, or the last (MC3).
+    pub fn move_axis(&mut self, id: u32, to: usize) -> super::Result<()> {
+        let Some(from) = self.conf.axes.iter().position(|a| a.id == id) else {
+            return Ok(());
+        };
+        if from == to {
+            return Ok(());
+        }
+        self.change_conf(|conf| super::audio::move_to(&mut conf.axes, from, to))
     }
 
     /// Takes an axis off the rig, with its keys in every shot (MC2).

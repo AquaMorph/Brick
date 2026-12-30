@@ -107,6 +107,11 @@ pub(super) enum CharacterChange {
         name: String,
     },
     Remove(u32),
+    /// Move their band to be the one at `to`, or the last.
+    Reorder {
+        character: u32,
+        to: usize,
+    },
 }
 
 impl CharacterChange {
@@ -152,6 +157,11 @@ impl CharacterChange {
                 }
             }
             Self::Remove(id) => characters.retain(|c| c.id != id),
+            Self::Reorder { character, to } => {
+                if let Some(from) = characters.iter().position(|c| c.id == character) {
+                    brick_project::move_to(characters, from, to);
+                }
+            }
         }
         added
     }
@@ -334,23 +344,28 @@ impl AudioTab {
         );
     }
 
-    /// The header of a character's band, which picks them when clicked.
+    /// The header of a character's band, which picks them when clicked, and
+    /// moves the band among the others when dragged.
     pub(super) fn mouth_header(
         &mut self,
         ui: &mut egui::Ui,
         row: Rect,
+        shown_from: f32,
         character: Option<&Character>,
         picked: bool,
     ) {
         let name = character.map_or_else(|| t!("audio-mouths"), |c| c.name.clone());
         let id = egui::Id::unique(("audio_mouth_header", character.map_or(0, |c| c.id)));
-        let response = ui.interact(row, id, Sense::click());
+        let in_view = lane_timeline::header_in_view(row, shown_from);
+        let response = ui.interact(in_view, id, Sense::click_and_drag());
         response.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::Button, true, picked, name.clone())
         });
-        if response.clicked() {
+        let drag = character.and_then(|c| LaneDrag::start(ui, &response, c.id, row));
+        if response.clicked() || drag.is_some() {
             self.speaker = character.map(|c| c.id);
         }
+        self.band_drag = drag.or(self.band_drag.take());
         let painter = ui.painter_at(row);
         let fill = if response.hovered() && character.is_some() {
             theme::border()

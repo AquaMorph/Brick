@@ -65,7 +65,11 @@ impl LightingTab {
         changes: &mut Vec<Change>,
     ) {
         let reach = self.timeline.reach(span.end(), fps);
-        let lights = project.lights();
+        // As they are while one is dragged.
+        let mut lights: Vec<&Light> = project.lights().iter().collect();
+        LaneDrag::arrange(&mut self.lane_drag, &mut lights, |light, id| {
+            light.id == *id
+        });
         let selected = (lights
             .iter()
             .position(|light| self.selected == Some(light.id)))
@@ -90,7 +94,7 @@ impl LightingTab {
             let mut top = lanes_top;
             let mut marks = Vec::new();
             let mut grabbed = None;
-            for light in lights {
+            for &light in &lights {
                 let lane =
                     Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, self.lane_height));
                 let out = self.light_lane(ui, lane, light, lighting, left, changes);
@@ -105,7 +109,10 @@ impl LightingTab {
             self.drag_marquee(ui, &marks);
 
             let hovered = self.timeline.hovered(ui, clip, left).filter(|_| {
-                self.drag.is_none() && self.marquee.is_none() && !self.curves.dragging()
+                self.drag.is_none()
+                    && self.lane_drag.is_none()
+                    && self.marquee.is_none()
+                    && !self.curves.dragging()
             });
             self.timeline
                 .paint_marks(ui, area, below, left, (span.take, span.planned), hovered);
@@ -120,7 +127,13 @@ impl LightingTab {
             {
                 self.follow_frame(lighting);
             }
-            self.headers(ui, project, lighting, lanes_top, ruler);
+            self.headers(ui, project, &lights, lighting, lanes_top, ruler);
+            let places = (lanes_top, self.lane_height + LANE_GAP, lights.len());
+            if let Some((light, to)) =
+                LaneDrag::follow(&mut self.lane_drag, ui, places, ruler.bottom())
+            {
+                changes.push(Change::MoveLight { light, to });
+            }
         });
         self.timeline.scrolled(&output);
     }
@@ -627,12 +640,14 @@ impl LightingTab {
 
     /// The column at the left of the timeline, pinned as it scrolls across:
     /// each light's name, how it is reached, and its look at the playhead.
-    /// Clicking a header selects its light, and a double click selects
-    /// every key of it (LT5, LT13).
+    /// Clicking a header selects its light, a double click selects every
+    /// key of it, and dragging it moves its lane among the others (LT5,
+    /// LT13).
     pub(super) fn headers(
         &mut self,
         ui: &mut egui::Ui,
         project: &Project,
+        lights: &[&Light],
         lighting: &ShotLighting,
         lanes_top: f32,
         ruler: Rect,
@@ -641,7 +656,7 @@ impl LightingTab {
         let frame = self.playhead_frame();
         let mut top = lanes_top;
         let devices = project.dmx_devices();
-        for light in project.lights() {
+        for &light in lights {
             let row = Rect::from_min_size(
                 Pos2::new(left, top),
                 Vec2::new(HEADER_WIDTH, self.lane_height),
@@ -652,15 +667,17 @@ impl LightingTab {
             }
             let selected = self.selected == Some(light.id);
             let response = ui.interact(
-                row,
+                lane_timeline::header_in_view(row, ruler.bottom()),
                 egui::Id::unique(("lighting_header", light.id)),
-                Sense::click(),
+                Sense::click_and_drag(),
             );
-            if response.clicked() {
+            let drag = LaneDrag::start(ui, &response, light.id, row);
+            if response.clicked() || drag.is_some() {
                 self.selected = Some(light.id);
                 self.deselect_keys();
                 self.follow_frame(lighting);
             }
+            self.lane_drag = drag.or(self.lane_drag.take());
             if response.double_clicked() {
                 self.select_keys(
                     lighting
