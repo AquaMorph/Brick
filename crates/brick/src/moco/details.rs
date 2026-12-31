@@ -24,6 +24,13 @@ use brick_project::{MOTORS, SETTLE_TIMES, STEPS};
 /// the keys stay the tab's focus (MC3).
 const MONITOR_SHARE: f32 = 0.48;
 
+/// The height the monitor leaves under it for the selected axis, unless it
+/// is enlarged, and the least height it takes itself.
+const AXIS_ROOM: f32 = 290.0;
+const MONITOR_LEAST: f32 = 120.0;
+/// The height it leaves besides for what keeps the motors from moving.
+const MISSING_ROOM: f32 = 60.0;
+
 /// Size of the dial beside the selected axis's name.
 const HEADER_DIAL: f32 = 44.0;
 
@@ -33,7 +40,8 @@ pub(super) const GRID_GAP: f32 = 4.0;
 impl MocoTab {
     /// The monitor and where the rig is, above the selected axis and its
     /// key, or where it is at the playhead (MC3-MC5). `widths` are how wide
-    /// the details are and the widest they get to show live view large.
+    /// the details are and the widest they get to show live view large, and
+    /// `tall` how tall they are with Record under them.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn details(
         &mut self,
@@ -44,10 +52,16 @@ impl MocoTab {
         rig: &mut Rig,
         changes: &mut Vec<Change>,
         widths: (u16, u16),
+        tall: f32,
     ) {
-        self.monitor(ui, cameras, widths);
-        ui.add_space(4.0);
         let points = Points::of(axes, rig);
+        let room = if points.missing.is_empty() {
+            AXIS_ROOM
+        } else {
+            AXIS_ROOM + MISSING_ROOM
+        };
+        self.monitor(ui, cameras, widths, (tall, room));
+        ui.add_space(4.0);
         self.busy = self.rig_status(ui, axes, &points, rig);
         self.points(ui, &points, rig);
         ui.add_space(6.0);
@@ -118,7 +132,13 @@ impl MocoTab {
     /// at the playhead, at the top of the details (MC3, MC6). Enlarge, or a
     /// click on it, makes the details wide enough to show it large, and
     /// Shrink as they were again.
-    fn monitor(&mut self, ui: &mut egui::Ui, cameras: &mut Cameras, (now, most): (u16, u16)) {
+    fn monitor(
+        &mut self,
+        ui: &mut egui::Ui,
+        cameras: &mut Cameras,
+        (now, most): (u16, u16),
+        (tall, room): (f32, f32),
+    ) {
         let ctx = ui.ctx().clone();
         let live = cameras.live_texture(&ctx).cloned();
         let playhead = self.timeline.playhead;
@@ -135,10 +155,16 @@ impl MocoTab {
         let aspect = shown.map_or(3.0 / 2.0, eframe::egui::TextureHandle::aspect_ratio);
         // As wide as the picture can be at the height it is given, so none
         // of the timeline's room goes to the sides of it.
-        let height = ui.available_height() * MONITOR_SHARE;
+        let height = tall * MONITOR_SHARE;
         let large = height * aspect + panel_frame().total_margin().sum().x;
         let large = large.min(f32::from(most)).max(LARGE_LEAST).round() as u16;
         let enlarged = now.saturating_add(1) >= large;
+        let height = if enlarged {
+            height
+        } else {
+            let left = ui.available_height() - room;
+            height.min(left.max(MONITOR_LEAST))
+        };
         let resize = if enlarged {
             t!("moco-monitor-smaller")
         } else {

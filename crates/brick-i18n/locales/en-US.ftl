@@ -1607,18 +1607,20 @@ moco-record-move = Record Current Move
 moco-record-stale = Record Out-of-Date Frames
 moco-record-whole = Record Whole Move
 moco-record-range = Record Frames { $first }–{ $last }
-moco-draft = Draft every { $nth ->
+moco-draft = Draft
+moco-draft-label-hint = Record only some of the frames to see the timing of a move sooner
+moco-draft-off = Off
+moco-draft-off-hint = Record every frame
+moco-draft-nth = { $nth ->
     [2] 2nd
     [3] 3rd
    *[other] { $nth }th
 }
-moco-draft-every = Every { $nth ->
+moco-draft-on-hint = Record every { $nth ->
     [2] 2nd
     [3] 3rd
    *[other] { $nth }th
-} frame
-moco-draft-pick = Choose how many frames a draft records
-moco-draft-toggle-hint = Record only some of the frames for a quick draft of the move. Turn Draft off and record the out-of-date frames to fill in the rest.
+} frame for a quick draft of the move. Turn Draft off and record the out-of-date frames to fill in the rest.
 moco-draft-current = The draft is up to date. Turn Draft off to record the frames it skipped.
 moco-draft-stale-hint = { $count ->
     [one] Move the rig to one frame for a draft of what is missing or out of date. The rest are kept.
@@ -1658,7 +1660,6 @@ moco-record-time-seconds = About { $seconds } s
 moco-record-time-minutes = About { $minutes } min
 moco-record-time-both = About { $minutes } min { $seconds } s
 moco-record-time-hours = About { $hours } h { $minutes } min
-moco-record-time-hint = About how long recording takes, from each motor's speed and acceleration and the axes' settle times
 moco-recording = Stop the preview to change keys
 moco-already-keyed = This frame already has a key. Adjust its position in the panel on the right.
 moco-empty-detail = Plan a focus pull offline or choose a motor from a connected controller.

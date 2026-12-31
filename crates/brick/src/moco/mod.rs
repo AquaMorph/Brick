@@ -47,6 +47,7 @@ mod zero;
 pub use brick_moco::{Rig, RigStatus};
 
 use brick_moco::Plan;
+use brick_ui::motion::TabMotion;
 
 use astray::Astray;
 use controller::add_motor_menu;
@@ -57,7 +58,7 @@ use keys::{Marquee, Moving, Placed};
 use lane::Drag;
 use lane_controls::Ask;
 use preview::Preview;
-use recording::Recording;
+use recording::{Pace, Recording};
 use zero::Zeros;
 
 /// The widths the details at the right can take (MC3), and the most of the
@@ -407,6 +408,8 @@ pub struct MocoTab {
     preview: Preview,
     /// Which frames Record records (MC6).
     recording: Recording,
+    /// The highlight of its draft sliding between the choices (MC29).
+    pace_motion: TabMotion<Pace>,
     /// What the move asks of the rig, before it is run (MC28).
     plan: Plan,
     /// Asked to send the rig to the playhead's frame (MC5).
@@ -473,6 +476,7 @@ impl Default for MocoTab {
             known_axes: Vec::new(),
             preview: Preview::default(),
             recording: Recording::default(),
+            pace_motion: TabMotion::default(),
             plan: Plan::default(),
             move_rig: false,
             astray: Astray::default(),
@@ -576,7 +580,7 @@ impl MocoTab {
     /// Whether Record is set to record a draft.
     #[cfg(test)]
     pub fn drafting(&self) -> bool {
-        self.recording.pace() != recording::Pace::Every
+        self.recording.pace != Pace::Every
     }
 
     /// How many of the shot's first `frames` have an up to date preview.
@@ -865,7 +869,13 @@ impl MocoTab {
         };
         let had = *width;
         details_panel(ui, "moco_details", width, widths, |ui| {
-            self.details(ui, &axes, &moco, cameras, rig, &mut changes, (had, most));
+            let tall = ui.available_height();
+            if let Some(axis) = self.target_axis(&axes) {
+                let movers = Movers { cameras, rig };
+                self.record_panel(ui, axis, &axes, &moco, movers, span.end());
+            }
+            let widths = (had, most);
+            self.details(ui, &axes, &moco, cameras, rig, &mut changes, widths, tall);
         });
         if let Some(axis) = self.target_axis(&axes) {
             egui::Panel::top("moco_move")
@@ -1467,8 +1477,7 @@ impl MocoTab {
         }
     }
 
-    /// Adding an axis and a key, removing a key, the zoom, and recording a
-    /// preview (MC2-MC4, MC6).
+    /// Adding an axis and a key, removing a key, and the zoom (MC2-MC4).
     fn toolbar(
         &mut self,
         ui: &mut egui::Ui,
@@ -1534,8 +1543,6 @@ impl MocoTab {
             self.controllers_button(ui, movers.rig);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.timeline.zoom_controls(ui, span.end());
-                ui.add_space(16.0);
-                self.record_controls(ui, axis, axes, moco, movers, span.end());
             });
         });
     }

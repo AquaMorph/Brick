@@ -1034,7 +1034,28 @@ fn a_motor_without_its_controller_says_what_to_do() {
     let settle = t!("moco-axis-settle");
     assert!(!shows(&d, &settle));
     d.press(&t!("moco-axis-settings"));
+    // They are under the fold of the smallest window. Record stays at the
+    // bottom however far the details are scrolled (MC6).
+    let place = |d: &Driver, name: String| crate::ui_test::named(&d.ctx, &d.last, &name).rect;
+    let record = place(&d, t!("moco-record-move"));
+    let at = place(&d, t!("moco-axis-settings")).center();
+    let scroll = |d: &mut Driver, by: f32| {
+        d.pass(vec![egui::Event::PointerMoved(at)]);
+        d.pass(vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, by),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+        }]);
+        for _ in 0..30 {
+            d.pass(Vec::new());
+        }
+    };
+    scroll(&mut d, -120.0);
     assert!(shows(&d, &settle));
+    assert_eq!(place(&d, t!("moco-record-move")), record);
+    scroll(&mut d, 120.0);
     d.press(&t!("moco-axis-settings"));
     assert!(!shows(&d, &settle));
 

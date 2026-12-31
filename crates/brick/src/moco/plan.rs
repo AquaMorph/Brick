@@ -16,9 +16,6 @@ const MARK: f32 = 4.0;
 /// How many pieces of a move are named, before the rest are left out.
 const NAMED: usize = 3;
 
-/// The space between the menus of Record and how long it takes.
-const TIME_GAP: f32 = 10.0;
-
 impl MocoTab {
     /// The names of the axes past their limits at timeline position
     /// `index`, if any are.
@@ -108,21 +105,6 @@ impl MocoTab {
     pub(super) fn time_of(&self, frames: &Frames, end: usize, movers: Movers<'_>) -> String {
         let positions = self.positions(frames, end);
         about(self.plan.time(positions, movers.rig, movers.cameras))
-    }
-}
-
-/// How long recording takes, at the left of Record's menus in its layout from right
-/// to left, where there is room for it.
-pub(super) fn recording_time(ui: &mut egui::Ui, time: &str) {
-    let text = ui.painter().layout_no_wrap(
-        time.to_owned(),
-        egui::TextStyle::Body.resolve(ui.style()),
-        theme::text_dim(),
-    );
-    if ui.available_width() >= text.size().x + TIME_GAP {
-        ui.add_space(TIME_GAP);
-        ui.label(dim(time))
-            .on_hover_text(t!("moco-record-time-hint"));
     }
 }
 

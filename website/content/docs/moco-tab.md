@@ -34,7 +34,7 @@ Every lane has its own controls beside the axis’s name, so you can move any ax
 1. Click a small or large step on either side of the motor’s position to move that far, or hold it to keep the motor moving until you let go. Longer steps run faster. Right-click a step to pick other distances for that motor, and click **Save to Board** there to keep them on its controller. For any other distance, type it beside **Step buttons** in the motor’s settings under **Controllers**.
 2. To go straight to a position, click the current position, type a new one, and press {{< kbd "Enter" >}}. {{< kbd "Escape" >}} cancels. The band under the position shows where the motor is between its soft limits, with ticks at Home and zero.
 3. Repeat for the other motors, then press {{< kbd "Shift+K" >}} or click the diamond beside **All motors** to set a key for every motor at the playhead. The diamond on a lane keys just that axis. It turns red when the axis isn’t where its keys put it.
-4. Move the playhead to where the move ends, pose the rig again, and key it. **Record Current Move**, at the top right, shows you the result.
+4. Move the playhead to where the move ends, pose the rig again, and key it. **Record Current Move**, at the bottom right, shows you the result.
 
 The house sends a motor to its Home and the **0** sends it to zero. Right-click either one to set it where the motor is now. The buttons beside **All motors**, above the lanes, do the same for every motor at once.
 
@@ -116,15 +116,15 @@ Click **Rig follows** to turn it off and edit without moving anything. Brick rem
 Moving the playhead leaves the rig in place, so send it there when you want to look. When the rig isn’t where the keys put it at the playhead, the bar above the lanes says which frame it’s at, with a red **Move Rig Here** button beside it. The line under live view names the axes that are off.
 
 - **Move Rig Here** in that bar, or {{< kbd "R" >}}, sends every axis to its position at the playhead. Wait for the panel to confirm it has settled.
-- **Record**, beside the zoom at the right of the toolbar, previews the move. Brick moves the rig to each frame, waits for it to settle, and saves a live view picture. It then plays the move at the project frame rate. Scrub to inspect individual frames. This moves all keyed axes together and requires live view.
+- **Record**, at the bottom of the panel on the right, previews the move. Brick moves the rig to each frame, waits for it to settle, and saves a live view picture. It then plays the move at the project frame rate. Scrub to inspect individual frames. This moves all keyed axes together and requires live view.
 - The arrow beside **Record** picks which frames it records. Picking one doesn’t move the rig.
   - **Current move**: from one key to the next around the playhead, including both ends.
   - **Out-of-date frames**: only those that are missing or that the move changed since. The rest are kept.
   - **Whole move**: every frame of the shot from scratch.
   - **Custom range**: the first and last frames you type.
-- To check the timing of a long move sooner, turn on **Draft every 2nd**, to the left of **Record**, and record. The arrow beside it switches to every 3rd or 4th frame. The draft plays at full speed, holding each frame until the next one recorded. After you change a key, record **Out-of-date frames** to draft only what changed. To fill in the skipped frames, turn the draft off and record **Out-of-date frames**. The bar under the ruler shows the frames a draft skipped as a short gray band.
+- To check the timing of a long move sooner, set **Draft**, above **Record**, to **2nd**, **3rd**, or **4th**, and record. Brick then takes only every 2nd, 3rd, or 4th frame. The draft plays at full speed, holding each frame until the next one recorded. After you change a key, record **Out-of-date frames** to draft only what changed. To fill in the skipped frames, set **Draft** to **Off** and record **Out-of-date frames**. The bar under the ruler shows the frames a draft skipped as a short gray band.
 - The bar under the ruler shows which frames have an up-to-date preview: a tall gray band where they do, and a thin red line where the move changed since or nothing was recorded yet. Undoing a change brings its previews back. Where the rig stays still for several frames, recording one of them covers them all.
-- The time beside **Record** is about how long recording takes, from the motors’ speeds and the axes’ settle times. Hover over a choice in the menu to see its time.
+- Hover over **Record**, or a choice in its menu, to see about how long recording takes, from the motors’ speeds and the axes’ settle times.
 - If the keys put a motor past its soft limits, those frames are marked before you run the move: a red band on the motor’s lane, starting at the limit, and a tall red band on the bar under the ruler. Brick won’t record frames that include them, and hovering over **Record** says which motor and which frames. Move the keys or change the motor’s limits, or record other frames with **Custom range**.
 - You can switch to another program or workspace while a preview records. The rig keeps moving, and Brick’s **E-Stop** is out of sight until you come back to its window.
 - Keys stay locked while a preview records. Every keyed motor must be connected.
