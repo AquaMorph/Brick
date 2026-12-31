@@ -210,6 +210,18 @@ fn nothing_is_on_the_timeline_until_an_axis_is_added() {
     assert_eq!(*lens.captured.lock().unwrap(), ["50%"]);
 }
 
+/// Clicks Move Rig Here once the tab offers it, a moment after the rig is
+/// elsewhere (MC23).
+fn move_rig_here(t: &mut TestApp) {
+    let started = Instant::now();
+    while !t.drawn.iter().any(|w| w.name == "Move Rig Here") {
+        assert!(started.elapsed() < Duration::from_secs(10), "not offered");
+        t.step(vec![]);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    t.click("Move Rig Here");
+}
+
 /// MC5: moving the playhead never moves the rig; Move Rig Here does, and
 /// the tab says once it is in position. The focus it sets is never saved
 /// as the shot's (CT7).
@@ -221,7 +233,7 @@ fn the_rig_moves_only_when_asked() {
     t.press(Key::End);
     t.step(vec![]);
     assert_eq!(focus(&t), Some("50%"), "the playhead alone moves nothing");
-    t.click("Move Rig Here");
+    move_rig_here(&mut t);
     assert_eq!(focus(&t), Some("100%"));
     assert!(!t.app.rig.settled(), "it takes time to settle");
     t.until("rig in position", |a| a.rig.settled());
@@ -407,7 +419,7 @@ fn the_rig_settles_from_when_the_camera_answers() {
     t.tab(Tab::Moco);
     t.press(Key::End);
     let started = Instant::now();
-    t.click("Move Rig Here");
+    move_rig_here(&mut t);
     t.until("rig in position", |a| a.rig.settled());
     let took = started.elapsed();
     assert!(took >= slow + Duration::from_millis(300), "{took:?}");
@@ -522,8 +534,8 @@ fn stopping_the_rig_gives_up_the_capture_waiting_for_it() {
     assert_eq!(t.app.rig.frame(), None);
     assert!(lens.captured.lock().unwrap().is_empty());
     t.ok();
-    // Asked again, it goes.
-    t.click("Move Rig Here");
+    // Asked again, it goes. It is there already, so only the key asks.
+    t.press(Key::R);
     assert_eq!(t.app.rig.frame(), Some(1));
 }
 

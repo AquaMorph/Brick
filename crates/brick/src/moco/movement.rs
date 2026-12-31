@@ -36,6 +36,8 @@ impl MocoTab {
         })
     }
 
+    /// The selected axis's move, and going to a frame. Returns where it is
+    /// drawn, so what is beside it knows the room left (MC23).
     pub(super) fn movement(
         &mut self,
         ui: &mut egui::Ui,
@@ -44,7 +46,7 @@ impl MocoTab {
         movers: Movers<'_>,
         fps: u32,
         changes: &mut Vec<Change>,
-    ) {
+    ) -> egui::Rect {
         let taking = self.previewing();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -139,6 +141,8 @@ impl MocoTab {
                     }
                 }
             }
-        });
+        })
+        .response
+        .rect
     }
 }

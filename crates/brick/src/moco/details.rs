@@ -216,6 +216,7 @@ impl MocoTab {
         let mut progress = None;
         let mut why = None;
         let status = rig.status();
+        let here = self.playhead_frame();
         let (state, text) = if let Some(at) = taking {
             let (taken, of) = self.preview.progress().unwrap_or_default();
             progress = Some(taken as f32 / of.max(1) as f32);
@@ -245,25 +246,38 @@ impl MocoTab {
                         ),
                     )
                 }
-                (Status::InPosition, Some(frame)) if !rig.left_out().is_empty() => {
-                    let left = axes.iter().filter(|a| rig.left_out().contains(&a.id));
-                    let names: Vec<&str> = left.map(|a| a.name.as_str()).collect();
-                    why = Some(t!("moco-rig-left-out-hint"));
-                    (
-                        Dot::Full,
-                        t!("moco-rig-left-out", frame = frame, names = names.join(", ")),
-                    )
-                }
-                (Status::InPosition, Some(frame)) => {
-                    (Dot::Full, t!("moco-rig-in-position", frame = frame))
-                }
                 (Status::Blocked, Some(frame)) => {
                     // Said once, where the notice under it says why.
                     detail = rig.blocked().filter(|why| !points.missing.contains(why));
                     (Dot::Lit, t!("moco-rig-blocked", frame = frame))
                 }
                 _ if busy => (Dot::Lit, t!("moco-rig-jogging")),
-                _ if !points.missing.is_empty() => (Dot::Lit, t!("moco-rig-not-ready")),
+                (_, None) if !points.missing.is_empty() => (Dot::Lit, t!("moco-rig-not-ready")),
+                _ if let Some(names) = self.astray.names() => {
+                    why = Some(if rig.left_out().is_empty() {
+                        t!("moco-rig-astray-hint")
+                    } else {
+                        t!("moco-rig-left-out-hint")
+                    });
+                    (
+                        Dot::Lit,
+                        t!("moco-rig-astray-axes", frame = here, names = names),
+                    )
+                }
+                (Status::InPosition, Some(frame)) if !rig.left_out().is_empty() => {
+                    let left = axes.iter().filter(|a| rig.left_out().contains(&a.id));
+                    let names: Vec<&str> = left.map(|a| a.name.as_str()).collect();
+                    why = Some(t!("moco-rig-left-out-hint"));
+                    (
+                        Dot::Lit,
+                        t!("moco-rig-left-out", frame = frame, names = names.join(", ")),
+                    )
+                }
+                (Status::InPosition, Some(frame)) => {
+                    // The keys may put it in one place on both frames.
+                    let frame = if self.astray.there() { here } else { frame };
+                    (Dot::Full, t!("moco-rig-in-position", frame = frame))
+                }
                 _ => (Dot::Ring, t!("moco-rig-idle")),
             }
         };
@@ -580,7 +594,7 @@ impl MocoTab {
 
 /// The dot leading the line that says where the rig is.
 #[derive(Clone, Copy)]
-enum Dot {
+pub(super) enum Dot {
     /// At rest nowhere in particular.
     Ring,
     /// Where it was sent.
@@ -589,7 +603,7 @@ enum Dot {
     Lit,
 }
 
-fn status_dot(ui: &mut egui::Ui, dot: Dot) {
+pub(super) fn status_dot(ui: &mut egui::Ui, dot: Dot) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, BUTTON_HEIGHT), Sense::hover());
     let (center, radius) = (rect.center(), 4.0);
     match dot {

@@ -25,6 +25,7 @@ use brick_project::{
     Axis, AxisKind, Fade, MOTORS, MocoKey, Motor, Project, ShotId, ShotKey, ShotMoco,
 };
 
+mod astray;
 mod controller;
 mod coverage;
 mod details;
@@ -42,6 +43,7 @@ mod zero;
 
 pub use brick_moco::{Rig, RigStatus};
 
+use astray::Astray;
 use controller::add_motor_menu;
 use ends::Ends;
 use follow::{Follow, Hand};
@@ -379,6 +381,8 @@ pub struct MocoTab {
     recording: Recording,
     /// Asked to send the rig to the playhead's frame (MC5).
     move_rig: bool,
+    /// What of the rig is not where the keys put it at the playhead (MC23).
+    astray: Astray,
     /// The rig following changes to the keys (MC18).
     follow: Follow,
     /// The key a motor run from its lane takes with it (MC18).
@@ -432,6 +436,7 @@ impl Default for MocoTab {
             preview: Preview::default(),
             recording: Recording::default(),
             move_rig: false,
+            astray: Astray::default(),
             follow: Follow::default(),
             hand: None,
             capturing: false,
@@ -708,6 +713,8 @@ impl MocoTab {
         if playing || self.previewing() {
             self.follow_frame(&moco);
         }
+        self.find_astray(ui.ctx(), &axes, &moco, Movers { cameras, rig });
+        let playhead_then = self.timeline.playhead;
 
         egui::Panel::top("moco_toolbar")
             .frame(
@@ -725,9 +732,8 @@ impl MocoTab {
             .exact_size(TRANSPORT_HEIGHT + 2.0 * f32::from(BAR_MARGIN))
             .frame(transport_frame())
             .show(ui, |ui| {
-                let movers = Movers { cameras, rig };
                 let follow = &mut remembered.follow;
-                self.transport_bar(ui, fps, span, &axes, &moco, movers, follow);
+                self.transport_bar(ui, fps, span, &axes, &moco, follow);
             });
         // The X-sheet at the right of the details, above the transport bar
         // as on the Animation tab, its frame numbers moving the playhead
@@ -779,7 +785,13 @@ impl MocoTab {
                 )
                 .show(ui, |ui| {
                     let movers = Movers { cameras, rig };
-                    self.movement(ui, axis, &moco, movers, fps, &mut changes);
+                    let room = (ui.available_width() - astray::room(ui)).max(0.0);
+                    let row = ui.scope(|ui| {
+                        ui.set_max_width(room);
+                        self.movement(ui, axis, &moco, movers, fps, &mut changes)
+                    });
+                    let row = row.inner;
+                    self.astray_notice(ui, row, rig);
                 });
             if moco.keys(axis.id).len() >= 2 {
                 self.curve_panel(ui, &axes, &moco, rig);
@@ -877,6 +889,10 @@ impl MocoTab {
                 // Taken: it plays at the frame rate, as it will look.
                 self.timeline.play_from(range.start, range.end);
             }
+        }
+        // What was said of the rig is of the frame the playhead was on.
+        if self.timeline.playhead != playhead_then {
+            ui.ctx().request_repaint();
         }
         // The controller's positions and connection show as they change.
         if rig.frame().is_some() && !rig.settled()
@@ -1466,8 +1482,7 @@ impl MocoTab {
     /// The bar under the timeline, laid out as the Lighting tab's (LT9):
     /// the playhead's position, the transport controls with the play button
     /// in the center of the window, and at the right whether the rig follows
-    /// the keys, moving it to the playhead, and undo and redo (MC5-MC7,
-    /// MC18).
+    /// the keys, and undo and redo (MC6, MC7, MC18).
     #[allow(clippy::too_many_arguments)]
     fn transport_bar(
         &mut self,
@@ -1476,11 +1491,9 @@ impl MocoTab {
         span: Span,
         axes: &[Axis],
         moco: &ShotMoco,
-        movers: Movers<'_>,
         follow: &mut bool,
     ) {
         let playhead = self.timeline.playhead;
-        let movable = movable(axes, moco, movers);
         lane_timeline::transport_bar(
             ui,
             self,
@@ -1495,21 +1508,6 @@ impl MocoTab {
                 let redo = (Command::MocoRedo, !taking && tab.can_step(true));
                 tab.commands.extend(history_buttons(ui, undo, redo));
                 ui.add_space(12.0);
-                if ui
-                    .add_enabled(
-                        movable && !taking,
-                        ToolButton::icon_text(Icon::MocoRig, t!("moco-move-rig")),
-                    )
-                    .on_hover_text(keymap::hint(
-                        ui.ctx(),
-                        Command::MocoMoveRig,
-                        t!("moco-move-rig-hint"),
-                    ))
-                    .on_disabled_hover_text(t!("moco-rig-disabled"))
-                    .clicked()
-                {
-                    tab.send_rig();
-                }
                 let hint = if *follow {
                     t!("moco-follow-on-hint")
                 } else {
