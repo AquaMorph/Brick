@@ -1,5 +1,5 @@
 //! The bar under the ruler that says which frames have an up to date
-//! preview, and how many do (MC19).
+//! preview, and how many do (MC19), and which the rig cannot get to (MC28).
 
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
@@ -13,7 +13,26 @@ pub(super) const COVERAGE_HEIGHT: f32 = 24.0;
 const CURRENT: f32 = 8.0;
 const STALE: f32 = 2.0;
 
+/// What the bar says of a frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    /// A motor would go past its limits there, preview or not.
+    Past,
+    Current,
+    Stale,
+}
+
 impl MocoTab {
+    fn state(&self, index: usize) -> State {
+        if self.plan.past(index).next().is_some() {
+            State::Past
+        } else if self.preview.current(index) {
+            State::Current
+        } else {
+            State::Stale
+        }
+    }
+
     /// The bar in `row`, frame by frame up to `end`. Pressing or dragging it
     /// moves the playhead, as on the ruler.
     pub(super) fn coverage(&mut self, ui: &egui::Ui, row: Rect, end: usize, moco: &ShotMoco) {
@@ -38,14 +57,14 @@ impl MocoTab {
         let mut from = self.timeline.index_at(clip.left(), row.left());
         // Frames alike in a row are one piece.
         while from < last {
-            let current = self.preview.current(from);
+            let state = self.state(from);
             let to = (from + 1..last)
-                .find(|&index| self.preview.current(index) != current)
+                .find(|&index| self.state(index) != state)
                 .unwrap_or(last);
-            let (height, fill) = if current {
-                (CURRENT, theme::text_dim())
-            } else {
-                (STALE, theme::brick_hover())
+            let (height, fill) = match state {
+                State::Past => (CURRENT, theme::brick_hover()),
+                State::Current => (CURRENT, theme::text_dim()),
+                State::Stale => (STALE, theme::brick_hover()),
             };
             let piece = Rect::from_x_y_ranges(x(from)..=x(to), bottom - height..=bottom);
             painter.rect_filled(piece, 0.0, fill);
@@ -63,7 +82,9 @@ impl MocoTab {
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         if let Some(index) = hovered {
             let frame = index + 1;
-            response.on_hover_text(if self.preview.current(index) {
+            response.on_hover_text(if let Some(names) = self.past_names(index) {
+                t!("moco-coverage-past", frame = frame, names = names)
+            } else if self.preview.current(index) {
                 t!("moco-coverage-current", frame = frame)
             } else if self.preview.has(index) {
                 t!("moco-coverage-stale", frame = frame)

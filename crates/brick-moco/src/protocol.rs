@@ -187,11 +187,20 @@ impl AxisConfig {
     /// The fastest it runs, in steps a second (MF11).
     #[must_use]
     pub fn top_speed(&self) -> i64 {
-        let speed = self.fields.iter().find(|(key, _)| key == "speed");
-        speed
-            .and_then(|(_, speed)| speed.parse().ok())
-            .unwrap_or(1000)
-            .max(1)
+        self.setting("speed").unwrap_or(1000).max(1)
+    }
+
+    /// How quickly it speeds up and slows down, in steps a second squared
+    /// (MF11).
+    #[must_use]
+    pub fn acceleration(&self) -> i64 {
+        self.setting("accel").unwrap_or(1000).max(1)
+    }
+
+    /// The setting `key`, if it gave one and it is a whole number.
+    pub(crate) fn setting(&self, key: &str) -> Option<i64> {
+        let field = self.fields.iter().find(|(name, _)| name == key);
+        field.and_then(|(_, value)| value.parse().ok())
     }
 }
 

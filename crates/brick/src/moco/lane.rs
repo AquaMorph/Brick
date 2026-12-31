@@ -202,6 +202,7 @@ impl MocoTab {
             keys.iter().map(|key| (center(key), key.fade, ())),
             |_, _, _| fill,
         );
+        self.paint_past(&painter, lane, axis, left, y);
         let mut on_curve = false;
         if !self.several()
             && let Some([from, to]) = self.interval(moco, axis.id)

@@ -7,6 +7,7 @@
 #[macro_use]
 extern crate brick_i18n;
 
+mod plan;
 pub mod protocol;
 mod rig;
 mod scan;
@@ -15,6 +16,7 @@ pub mod settings;
 #[cfg(any(test, feature = "simulator", debug_assertions))]
 pub mod simulator;
 
+pub use plan::{Past, Plan};
 pub use rig::{Rig, Status as RigStatus, choice_focus, focus_choice, focus_choices, focus_step};
 pub use scan::{Controllers, RigStopper};
 pub use session::{Controller, Link, MoveState, SetupState, Snapshot, Transport};
