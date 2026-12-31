@@ -131,7 +131,9 @@ impl MocoTab {
             .collect();
         let keys = changes.iter().flat_map(|change| match change {
             Change::Put { axis, key, .. } => vec![(*axis, key.value)],
-            Change::PutAll(keys) => keys.iter().map(|(axis, key)| (*axis, key.value)).collect(),
+            Change::PutAll(keys) | Change::Keys { put: keys, .. } => {
+                keys.iter().map(|(axis, key)| (*axis, key.value)).collect()
+            }
             _ => Vec::new(),
         });
         for (id, value) in keys {

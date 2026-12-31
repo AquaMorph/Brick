@@ -534,13 +534,13 @@ shortcut-lighting-next-key = Go to the next key
 shortcut-play-moco = Play / stop the timeline
 shortcut-moco-increase = Increase the timeline position by one step
 shortcut-moco-decrease = Decrease the timeline position by one step
-shortcut-moco-earlier = Move the selected key a frame earlier
-shortcut-moco-later = Move the selected key a frame later
+shortcut-moco-earlier = Move the selected keys a frame earlier
+shortcut-moco-later = Move the selected keys a frame later
 shortcut-moco-lane-above = Select the axis above
 shortcut-moco-lane-below = Select the axis below
 shortcut-moco-add-key = Add a key for the selected axis at the playhead
 shortcut-moco-move-rig = Move the rig to the playhead's frame
-shortcut-moco-deselect = Cancel a drag, or deselect the key
+shortcut-moco-deselect = Cancel a drag, or deselect the keys
 
 ## The title card of About Brick and the project picker (F16, P2)
 
@@ -1814,11 +1814,45 @@ moco-unit-unconverted = Steps per unit is still { $scale }. Calibrate the motor 
 moco-setting-name = Motor name
 moco-setting-name-hint = The motor's name, which a motor added as an axis takes
 moco-setting-other-hint = The controller's setting { $key }
-moco-lane-hint = Click to select the axis and move the playhead. Double-click to add a key
+moco-lane-hint = Click to select the axis and move the playhead. Double-click to add a key. Drag to select keys. Right-click for more.
 moco-lane-empty = No keys in this shot. The axis stays in place. Double-click to add a key
-moco-header-hint = Click to select the axis. Drag up or down to reorder
+moco-header-hint = Click to select the axis. Double-click to select all its keys. Drag up or down to reorder
 moco-key-tooltip = Frame { $frame }: { $value } · { $fade }
+    Click to select. Hold Shift or Ctrl to add to the selection. Drag to move the selected keys. Right-click for more.
 moco-drag-tooltip = Frame { $frame } at { $value }
+# $value is where the key under the pointer is.
+moco-drag-keys-value = { $count } keys · { $value }
+# $by is the change with its sign, such as +12, and $frames how many that is.
+moco-drag-keys-frames = { $frames ->
+    [one] { $count } keys: { $by } frame
+   *[other] { $count } keys: { $by } frames
+}
+moco-keys-section = { $count } keys · { $axes ->
+    [one] 1 axis
+   *[other] { $axes } axes
+}
+moco-keys-frames = Frames
+moco-keys-first-hint = The first selected key's frame. Drag or type to move all the selected keys together.
+moco-keys-last-hint = The last selected key's frame. Drag or type to stretch or squeeze the move. The first frame stays, and two keys of an axis can't share a frame.
+moco-keys-hint = Drag a selected key to move them all along the timeline, or up or down to change their positions.
+moco-reverse = Reverse Move
+moco-reverse-hint = Play the selected keys backward over the same frames
+moco-reverse-disabled = Select keys on more than one frame, with room for them the other way around
+moco-select-axis-keys = Select All Keys of This Axis
+moco-room = Frames
+moco-room-hint = How many frames to insert or remove on every axis
+moco-room-insert = Insert
+moco-room-insert-hint = { $count ->
+    [one] Move every axis's keys from frame { $frame } on 1 frame later
+   *[other] Move every axis's keys from frame { $frame } on { $count } frames later
+}
+moco-room-remove = Remove
+moco-room-remove-hint = { $count ->
+    [one] Remove the keys on frame { $frame } and move later keys 1 frame earlier on every axis
+   *[other] Remove { $count } frames of keys from frame { $frame } on and move later keys earlier on every axis
+}
+moco-room-disabled = No axis has keys from frame { $frame } on that can move that far
+error-moco-paste = Couldn't paste the keys of { $names }. This project has no axis with that name and kind.
 moco-axis-unkeyed = Not keyed
 moco-axis-unreachable = Camera can't control this axis
 moco-motor-unreachable = Controller can't move it

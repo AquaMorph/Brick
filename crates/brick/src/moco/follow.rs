@@ -70,7 +70,7 @@ impl Follow {
 fn leaves_rig(change: &Change) -> bool {
     match change {
         Change::Put { from, .. } => from.is_none(),
-        Change::Remove { .. } => false,
+        Change::Keys { .. } | Change::Remove { .. } => false,
         Change::PutAll(_)
         | Change::AddAxis(_)
         | Change::SetAxis(_)
@@ -94,7 +94,11 @@ impl MocoTab {
         for change in changes {
             match change {
                 Change::Put { axis, .. } => rig.keyed(*axis),
-                Change::PutAll(keys) => keys.iter().for_each(|(axis, _)| rig.keyed(*axis)),
+                Change::PutAll(keys) | Change::Keys { put: keys, .. } => {
+                    for (axis, _) in keys {
+                        rig.keyed(*axis);
+                    }
+                }
                 _ => {}
             }
         }
@@ -190,7 +194,7 @@ impl MocoTab {
         cameras: &mut Cameras,
         rig: &mut Rig,
     ) {
-        let changing = self.held.is_some() || self.drag.is_some();
+        let changing = self.held.is_some() || self.moving.is_some() || self.drag.is_some();
         let idle = !self.follow.on
             || self.follow.halted
             || self.timeline.playing.is_some()
@@ -206,7 +210,10 @@ impl MocoTab {
         // number is typed a digit at a time. The rig waits for the end of
         // both rather than go everywhere between.
         let moved_on = self.held.is_some_and(|h| h.key.frame != h.from)
-            || self.drag.is_some_and(|d| d.moved.frame != d.key.frame);
+            || [self.moving.as_ref(), self.drag.as_ref().map(|d| &d.keys)]
+                .into_iter()
+                .flatten()
+                .any(Moving::to_other_frames);
         if moved_on || ctx.text_edit_focused() {
             return;
         }

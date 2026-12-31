@@ -201,6 +201,8 @@ pub enum Command {
     /// Remove the selected key, or deselect it (MC4).
     MocoRemove,
     MocoDeselect,
+    /// Select every key of the shot's axes (MC24).
+    MocoSelectAll,
     /// Move the playhead to the previous or next key (MC6).
     MocoPreviousKey,
     MocoNextKey,
@@ -283,7 +285,7 @@ pub enum Command {
 impl Command {
     /// Every command, in the order Help > Keyboard Shortcuts and Settings
     /// list them.
-    pub const ALL: [Command; 134] = [
+    pub const ALL: [Command; 135] = [
         Command::NewProject,
         Command::OpenProject,
         Command::SaveProjectAs,
@@ -362,6 +364,7 @@ impl Command {
         Command::MocoLater,
         Command::MocoRemove,
         Command::MocoDeselect,
+        Command::MocoSelectAll,
         Command::MocoPreviousKey,
         Command::MocoNextKey,
         Command::MocoLaneAbove,
@@ -483,6 +486,7 @@ impl Command {
             | Command::MocoLater
             | Command::MocoRemove
             | Command::MocoDeselect
+            | Command::MocoSelectAll
             | Command::MocoPreviousKey
             | Command::MocoNextKey
             | Command::MocoLaneAbove
@@ -543,7 +547,9 @@ impl Command {
             Command::LightingEarlier => t!("shortcut-lighting-earlier"),
             Command::LightingLater => t!("shortcut-lighting-later"),
             Command::LightingDeselect => t!("shortcut-lighting-deselect"),
-            Command::LightingSelectAll => t!("shortcut-lighting-select-all"),
+            Command::LightingSelectAll | Command::MocoSelectAll => {
+                t!("shortcut-lighting-select-all")
+            }
             Command::LightingPreviousKey => t!("shortcut-lighting-previous-key"),
             Command::LightingNextKey => t!("shortcut-lighting-next-key"),
             Command::LightingLaneAbove => t!("shortcut-lighting-lane-above"),
@@ -562,7 +568,7 @@ impl Command {
             Command::MocoMoveRig => t!("shortcut-moco-move-rig"),
             Command::MocoEarlier => t!("shortcut-moco-earlier"),
             Command::MocoLater => t!("shortcut-moco-later"),
-            Command::MocoRemove => t!("remove-key-hint"),
+            Command::MocoRemove => t!("shortcut-lighting-remove"),
             Command::MocoDeselect => t!("shortcut-moco-deselect"),
             Command::MocoPreviousKey => t!("shortcut-lighting-previous-key"),
             Command::MocoNextKey => t!("shortcut-lighting-next-key"),
@@ -701,6 +707,7 @@ impl Command {
             Command::MocoLater => "moco-later",
             Command::MocoRemove => "moco-remove-key",
             Command::MocoDeselect => "moco-deselect",
+            Command::MocoSelectAll => "moco-select-all",
             Command::MocoPreviousKey => "moco-previous-key",
             Command::MocoNextKey => "moco-next-key",
             Command::MocoLaneAbove => "moco-lane-above",
@@ -926,7 +933,7 @@ impl Command {
             })],
             Command::LightingAddKey | Command::MocoAddKey => vec![key(Key::K)],
             Command::MocoKeyAll => vec![key(Key::K).with_shift()],
-            Command::LightingSelectAll => vec![command(Key::A)],
+            Command::LightingSelectAll | Command::MocoSelectAll => vec![command(Key::A)],
             Command::LightingPreviousKey | Command::MocoPreviousKey => {
                 vec![key(Key::ArrowLeft).with_shift()]
             }

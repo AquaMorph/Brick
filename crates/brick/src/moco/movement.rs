@@ -3,7 +3,12 @@
 use super::*;
 
 impl MocoTab {
+    /// Selects the selected axis's key the playhead has moved onto, or none
+    /// between its keys. Several selected keys stay selected (MC24).
     pub(super) fn follow_frame(&mut self, moco: &ShotMoco) {
+        if self.several() || self.marquee.is_some() {
+            return;
+        }
         let frame = self.playhead_frame();
         self.key = self
             .axis
