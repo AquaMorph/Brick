@@ -816,15 +816,9 @@ fn a_draft_is_recorded_and_filled_in() {
     pull(&mut t, 0.0);
     t.tab(Tab::Moco);
     pick_recording(&mut t, "Whole move");
-    // Picking how many turns it on, and the toggle off and on again.
-    t.click(&t!("moco-draft-pick"));
-    t.step(vec![]);
-    t.click("Every 4th frame");
-    t.step(vec![]);
-    assert!(t.app.moco.drafting());
-    t.click("Draft every 4th");
     assert!(!t.app.moco.drafting());
-    t.click("Draft every 4th");
+    t.click("4th");
+    t.step(vec![]);
     assert!(t.app.moco.drafting());
     t.click("Record Whole Move");
     t.until("both ends taken", |a| {
@@ -837,7 +831,7 @@ fn a_draft_is_recorded_and_filled_in() {
 
     pick_recording(&mut t, "Out-of-date frames");
     assert!(t.button(&t!("moco-record-stale")).disabled, "it is drafted");
-    t.click("Draft every 4th");
+    t.click(&t!("moco-draft-off"));
     t.step(vec![]);
     t.click(&t!("moco-record-stale"));
     t.until("the one between taken", |a| {
@@ -1768,6 +1762,8 @@ fn a_move_past_a_limit_is_known_before_it_is_recorded() {
     t.press(Key::Enter);
     t.press(Key::Escape);
     t.step(vec![]);
+    let at = t.button("Record Frames 1–6").rect.center();
+    hover(&mut t, at);
     assert!(t.says("About"));
     t.click("Record Frames 1–6");
     t.until("six frames taken", |a| {

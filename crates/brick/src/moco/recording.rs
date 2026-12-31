@@ -1,20 +1,26 @@
-//! Recording a preview from the toolbar: one button, and the menu beside it
-//! that picks which frames it records (MC6).
+//! Recording a preview from the bottom of the details: one button, the menu
+//! beside it that picks which frames it records (MC6), and whether it is a
+//! draft (MC29).
 
 use std::ops::Range;
 
-use eframe::egui::{self, Align, Layout, Rect, Stroke, Vec2};
+use eframe::egui::{self, Align, Layout, Rect, Sense, Stroke, Vec2};
 
-use super::plan::recording_time;
 use super::*;
-use crate::controls::PICK_WIDTH;
+use crate::controls::{ICON_SIZE, SEGMENT_HEIGHT, segmented_with_hints};
 use crate::file_menu::{check_mark, menu_style};
 
+/// How tall all of it is, before it is first laid out.
+const PANEL_HEIGHT: f32 = 96.0;
+/// How tall Record and its arrow are, the largest buttons of the tab.
+const RECORD_HEIGHT: f32 = 40.0;
+/// The width of the arrow.
+const ARROW_WIDTH: f32 = 36.0;
+/// The widest the choices of a draft get.
+const DRAFT_WIDTH: f32 = 220.0;
 /// The size of the menu's rows, and of the custom range's fields in its own.
 const MENU_WIDTH: f32 = 264.0;
 const ROW_HEIGHT: f32 = 30.0;
-/// The width of the draft's menu.
-const DRAFT_WIDTH: f32 = 160.0;
 const FIELD: Vec2 = Vec2::new(46.0, 22.0);
 
 /// Which frames Record records.
@@ -58,25 +64,29 @@ impl Mode {
 /// is sooner done (MC29).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Pace {
-    Every,
     #[default]
+    Every,
     Second,
     Third,
     Fourth,
 }
 
 impl Pace {
-    /// Those a draft is offered at.
-    const DRAFTS: [Self; 3] = [Self::Second, Self::Third, Self::Fourth];
+    const ALL: [Self; 4] = [Self::Every, Self::Second, Self::Third, Self::Fourth];
 
-    /// What the toggle says while it is picked.
+    /// What it is called beside Draft.
     fn label(self) -> String {
-        t!("moco-draft", nth = self.step())
+        match self {
+            Self::Every => t!("moco-draft-off"),
+            _ => t!("moco-draft-nth", nth = self.step()),
+        }
     }
 
-    /// What the toggle's menu calls it.
-    fn name(self) -> String {
-        t!("moco-draft-every", nth = self.step())
+    fn hint(self) -> String {
+        match self {
+            Self::Every => t!("moco-draft-off-hint"),
+            _ => t!("moco-draft-on-hint", nth = self.step()),
+        }
     }
 
     pub(super) fn step(self) -> usize {
@@ -103,25 +113,17 @@ impl Pace {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Recording {
     pub(super) mode: Mode,
-    /// Whether it records a draft, and of how many of the frames, which is
-    /// kept while it does not.
-    draft: bool,
-    every: Pace,
+    pub(super) pace: Pace,
     /// The first and last frames of the custom range, once there is one.
     range: Option<(u32, u32)>,
 }
 
 impl Recording {
-    pub(super) fn pace(&self) -> Pace {
-        if self.draft { self.every } else { Pace::Every }
-    }
-
     /// The same for another shot, whose frames are its own.
     pub(super) fn fresh(&self) -> Self {
         Self {
             mode: self.mode,
-            draft: self.draft,
-            every: self.every,
+            pace: self.pace,
             range: None,
         }
     }
@@ -134,6 +136,25 @@ pub(super) enum Frames {
     From(Range<usize>, Pace),
     /// How many are taken of those out of date, all or a draft of them.
     Stale(usize, Pace),
+}
+
+impl Frames {
+    /// What recording them does.
+    fn hint(&self) -> String {
+        match self {
+            Self::From(range, Pace::Every) => {
+                t!("moco-record-hint", start = range.start + 1, end = range.end)
+            }
+            Self::From(range, pace) => t!(
+                "moco-draft-hint",
+                count = pace.of(range.clone()).len(),
+                start = range.start + 1,
+                end = range.end
+            ),
+            Self::Stale(count, Pace::Every) => t!("moco-record-stale-hint", count = *count),
+            Self::Stale(count, _) => t!("moco-draft-stale-hint", count = *count),
+        }
+    }
 }
 
 impl MocoTab {
@@ -162,7 +183,7 @@ impl MocoTab {
         moco: &ShotMoco,
         end: usize,
     ) -> Result<Frames, String> {
-        let pace = self.recording.pace();
+        let pace = self.recording.pace;
         let between = |first: u32, last: u32| Frames::From(first as usize - 1..last as usize, pace);
         match mode {
             Mode::Move => self
@@ -182,11 +203,11 @@ impl MocoTab {
         }
     }
 
-    /// Record, left of the toolbar's zoom, whose layout runs from right to
-    /// left, with the arrow that picks what it records and the draft's
-    /// toggle, or Stop Preview
-    /// while it does (MC6).
-    pub(super) fn record_controls(
+    /// Record and all it is set to, kept at the bottom of the details however
+    /// far they are scrolled: whether it takes a draft, and the button with
+    /// the arrow that picks its frames, or Stop Preview in their place while
+    /// it does (MC6, MC28, MC29).
+    pub(super) fn record_panel(
         &mut self,
         ui: &mut egui::Ui,
         axis: &Axis,
@@ -195,103 +216,130 @@ impl MocoTab {
         movers: Movers<'_>,
         end: usize,
     ) {
-        if self.previewing() {
-            let stop = ToolButton::icon_text(Icon::Stop, t!("moco-preview-stop")).primary();
-            if ui
-                .add(stop)
-                .on_hover_text(t!("moco-preview-stop-hint"))
-                .clicked()
-            {
-                self.preview.stop();
-            }
-            return;
-        }
-        ui.scope(|ui| {
-            // The right to left layout puts the arrow first.
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let pick = ToolButton::icon(Icon::Collapse, t!("moco-record-pick"))
-                .min_width(PICK_WIDTH)
-                .primary();
-            let pick = ui.add(pick).on_hover_text(t!("moco-record-pick"));
+        egui::Panel::bottom("moco_record")
+            .resizable(false)
+            .show_separator_line(false)
+            .default_size(PANEL_HEIGHT)
+            .frame(egui::Frame::new())
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(6.0);
+                self.draft_controls(ui);
+                ui.add_space(10.0);
+                if self.previewing() {
+                    self.stop_controls(ui);
+                } else {
+                    self.record_controls(ui, axis, axes, moco, movers, end);
+                }
+            });
+    }
 
-            let mode = self.recording.mode;
-            let frames = match record_refused(axes, moco, movers) {
-                Some(refused) => Err(refused),
-                None => self.frames_of(mode, axis, moco, end).and_then(|frames| {
-                    match self.past_limits(&frames, end) {
-                        Some(refused) => Err(refused),
-                        None => Ok(frames),
-                    }
-                }),
-            };
-            let time = (frames.as_ref().ok()).map(|frames| self.time_of(frames, end, movers));
-            let label = match mode {
-                Mode::Move => t!("moco-record-move"),
-                Mode::Stale => t!("moco-record-stale"),
-                Mode::Whole => t!("moco-record-whole"),
-                Mode::Range => {
-                    let (first, last) = self.custom_range(axis, moco, end);
-                    t!("moco-record-range", first = first, last = last)
+    /// The button that stops the preview, where Record is.
+    fn stop_controls(&mut self, ui: &mut egui::Ui) {
+        let stop = ToolButton::icon_text(Icon::Stop, t!("moco-preview-stop"))
+            .min_width(ui.available_width())
+            .height(RECORD_HEIGHT)
+            .primary();
+        if ui
+            .add(stop)
+            .on_hover_text(t!("moco-preview-stop-hint"))
+            .clicked()
+        {
+            self.preview.stop();
+        }
+    }
+
+    /// Record, whose hint says what it would record and about how long that
+    /// takes, or why it cannot, and the arrow that picks its frames.
+    fn record_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        axis: &Axis,
+        axes: &[Axis],
+        moco: &ShotMoco,
+        movers: Movers<'_>,
+        end: usize,
+    ) {
+        let mode = self.recording.mode;
+        let frames = match record_refused(axes, moco, movers) {
+            Some(refused) => Err(refused),
+            None => self.frames_of(mode, axis, moco, end).and_then(|frames| {
+                match self.past_limits(&frames, end) {
+                    Some(refused) => Err(refused),
+                    None => Ok(frames),
                 }
-            };
-            let hint = match &frames {
-                Ok(Frames::From(range, Pace::Every)) => {
-                    t!("moco-record-hint", start = range.start + 1, end = range.end)
-                }
-                Ok(Frames::From(range, pace)) => t!(
-                    "moco-draft-hint",
-                    count = pace.of(range.clone()).len(),
-                    start = range.start + 1,
-                    end = range.end
-                ),
-                Ok(Frames::Stale(count, Pace::Every)) => {
-                    t!("moco-record-stale-hint", count = *count)
-                }
-                Ok(Frames::Stale(count, _)) => t!("moco-draft-stale-hint", count = *count),
-                Err(refused) => refused.clone(),
-            };
-            let record = ui
-                .add_enabled(
-                    frames.is_ok(),
-                    ToolButton::icon_text(Icon::Film, label).primary(),
-                )
-                .on_hover_text(&hint)
-                .on_disabled_hover_text(&hint);
-            ui.add_space(8.0);
-            self.draft_controls(ui);
-            if let Some(time) = time {
-                recording_time(ui, &time);
+            }),
+        };
+        let label = match mode {
+            Mode::Move => t!("moco-record-move"),
+            Mode::Stale => t!("moco-record-stale"),
+            Mode::Whole => t!("moco-record-whole"),
+            Mode::Range => {
+                let (first, last) = self.custom_range(axis, moco, end);
+                t!("moco-record-range", first = first, last = last)
             }
-            // The two are one button, parted by a line.
+        };
+        let hint = match &frames {
+            Ok(frames) => {
+                let time = self.time_of(frames, end, movers);
+                format!("{}\n{time}", frames.hint())
+            }
+            Err(refused) => refused.clone(),
+        };
+        let (record, pick) = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let record = ToolButton::icon_text(Icon::Film, label)
+                    .min_width(ui.available_width() - ARROW_WIDTH)
+                    .height(RECORD_HEIGHT)
+                    .primary();
+                let record = ui
+                    .add_enabled(frames.is_ok(), record)
+                    .on_hover_text(&hint)
+                    .on_disabled_hover_text(&hint);
+                // It points up, where its menu opens.
+                let pick = ToolButton::icon(Icon::Expand, t!("moco-record-pick"))
+                    .min_width(ARROW_WIDTH)
+                    .height(RECORD_HEIGHT)
+                    .primary();
+                let pick = ui.add(pick).on_hover_text(t!("moco-record-pick"));
+                (record, pick)
+            })
+            .inner;
+        // The two are one button, parted by a line, which the arrow's own
+        // color does while Record is not offered.
+        if frames.is_ok() {
             ui.painter().vline(
                 pick.rect.left(),
-                pick.rect.y_range().shrink(6.0),
+                pick.rect.y_range().shrink(10.0),
                 Stroke::new(1.0, theme::on_brick().gamma_multiply(0.4)),
             );
-            if record.clicked()
-                && let Ok(frames) = frames
-            {
-                self.timeline.playing = None;
-                self.retry_rig = true;
-                match frames {
-                    Frames::From(range, pace) => {
-                        self.preview.record(pace.of(range), moco, axes);
-                    }
-                    Frames::Stale(_, pace) => {
-                        self.preview.update(end, pace.step(), moco, axes);
-                    }
+        }
+        if record.clicked()
+            && let Ok(frames) = frames
+        {
+            self.timeline.playing = None;
+            self.retry_rig = true;
+            match frames {
+                Frames::From(range, pace) => {
+                    self.preview.record(pace.of(range), moco, axes);
+                }
+                Frames::Stale(_, pace) => {
+                    self.preview.update(end, pace.step(), moco, axes);
                 }
             }
-            // The menu lines up with the button and its arrow as one, and
-            // stays open while the custom range is typed.
-            egui::Popup::menu(&pick)
-                .style(menu_style)
-                .anchor(record.rect.union(pick.rect))
-                .align(egui::RectAlign::BOTTOM_END)
-                .align_alternatives(&[egui::RectAlign::TOP_END])
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| self.record_menu(ui, axis, moco, movers, end));
-        });
+        }
+        // The menu lines up with the button and its arrow as one, and stays
+        // open while the custom range is typed.
+        egui::Popup::menu(&pick)
+            .style(menu_style)
+            .anchor(record.rect.union(pick.rect))
+            .align(egui::RectAlign::TOP_END)
+            .align_alternatives(&[egui::RectAlign::BOTTOM_END])
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| self.record_menu(ui, axis, moco, movers, end));
     }
 
     /// The menu picking what Record records, each with its frames, laid out
@@ -352,52 +400,40 @@ impl MocoTab {
         }
     }
 
-    /// Whether Record takes a draft (MC29): a toggle that says how many of
-    /// the frames that is, with an arrow opening the menu that picks it, in
-    /// a layout from right to left.
+    /// Whether Record takes a draft, and of how many of the frames (MC29).
+    /// What a recording under way takes is settled.
     fn draft_controls(&mut self, ui: &mut egui::Ui) {
-        let on = self.recording.draft;
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let pick = ToolButton::icon(Icon::Collapse, t!("moco-draft-pick"))
-                .min_width(PICK_WIDTH)
-                .toggle(on);
-            let pick = ui.add(pick).on_hover_text(t!("moco-draft-pick"));
-            let toggle = ToolButton::icon_text(Icon::Bolt, self.recording.every.label())
-                .room_for(Pace::DRAFTS.map(Pace::label))
-                .toggle(on);
-            let toggle = ui.add(toggle).on_hover_text(t!("moco-draft-toggle-hint"));
-            if toggle.clicked() {
-                self.recording.draft = !self.recording.draft;
-            }
-            egui::Popup::menu(&pick)
-                .style(menu_style)
-                .anchor(toggle.rect.union(pick.rect))
-                .align(egui::RectAlign::BOTTOM_END)
-                .align_alternatives(&[egui::RectAlign::TOP_END])
-                .show(|ui| {
-                    ui.set_width(DRAFT_WIDTH);
-                    for every in Pace::DRAFTS {
-                        let picked = self.recording.every == every;
-                        let label = every.name();
-                        let item = egui::Button::new((check_mark(picked), label.as_str()))
-                            .min_size(Vec2::new(DRAFT_WIDTH, ROW_HEIGHT));
-                        let item = ui.add(item);
-                        item.widget_info(|| {
-                            egui::WidgetInfo::selected(
-                                egui::Role::RadioButton,
-                                true,
-                                picked,
-                                &label,
-                            )
-                        });
-                        if item.clicked() {
-                            // Picking one is asking for a draft.
-                            self.recording.every = every;
-                            self.recording.draft = true;
-                        }
-                    }
+        let on = self.recording.pace != Pace::Every;
+        ui.add_enabled_ui(!self.previewing(), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let bolt = Vec2::new(ICON_SIZE, SEGMENT_HEIGHT);
+                let (bolt, _) = ui.allocate_exact_size(bolt, Sense::hover());
+                let lit = if on {
+                    theme::brick_hover()
+                } else {
+                    theme::text_dim()
+                };
+                Icon::Bolt.paint(
+                    ui.painter(),
+                    Rect::from_center_size(bolt.center(), Vec2::splat(ICON_SIZE)),
+                    lit,
+                );
+                ui.label(t!("moco-draft"))
+                    .on_hover_text(t!("moco-draft-label-hint"));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let width = (ui.available_width() - 6.0).min(DRAFT_WIDTH);
+                    let options = Pace::ALL.map(|pace| (pace, pace.label()));
+                    segmented_with_hints(
+                        ui,
+                        width,
+                        &mut self.recording.pace,
+                        &options,
+                        Some(&mut self.pace_motion),
+                        |pace| Some(pace.hint()),
+                    );
                 });
+            });
         });
     }
 

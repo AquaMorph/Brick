@@ -866,6 +866,7 @@ pub struct ToolButton {
     name: String,
     kind: Kind,
     min_width: f32,
+    height: f32,
     /// Other texts it is wide enough for.
     room_for: Vec<String>,
     /// Whether a toggle that is on fills itself, rather than its caller
@@ -885,6 +886,7 @@ impl ToolButton {
             name: name.into(),
             kind: Kind::Plain,
             min_width: BUTTON_HEIGHT,
+            height: BUTTON_HEIGHT,
             room_for: Vec::new(),
             on_fill: true,
             framed: false,
@@ -899,6 +901,7 @@ impl ToolButton {
             text: Some(text),
             kind: Kind::Plain,
             min_width: 0.0,
+            height: BUTTON_HEIGHT,
             room_for: Vec::new(),
             on_fill: true,
             framed: false,
@@ -942,6 +945,11 @@ impl ToolButton {
         self
     }
 
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+
     /// Makes the button wide enough for any of `texts` in place of its own,
     /// for text that changes while it shows.
     pub fn room_for(mut self, texts: impl IntoIterator<Item = String>) -> Self {
@@ -971,7 +979,7 @@ impl Widget for ToolButton {
         let widest = content.max(icon_width + gap + room);
         let width = (widest + 2.0 * PADDING).max(self.min_width);
         let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(width, BUTTON_HEIGHT), Sense::click());
+            ui.allocate_exact_size(Vec2::new(width, self.height), Sense::click());
         let enabled = ui.is_enabled();
         response.widget_info(|| match self.kind {
             Kind::Toggle(on) => WidgetInfo::selected(Role::Button, enabled, on, &self.name),
