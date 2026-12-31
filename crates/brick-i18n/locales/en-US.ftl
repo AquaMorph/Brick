@@ -1607,6 +1607,24 @@ moco-record-move = Record Current Move
 moco-record-stale = Record Out-of-Date Frames
 moco-record-whole = Record Whole Move
 moco-record-range = Record Frames { $first }–{ $last }
+moco-draft = Draft every { $nth ->
+    [2] 2nd
+    [3] 3rd
+   *[other] { $nth }th
+}
+moco-draft-every = Every { $nth ->
+    [2] 2nd
+    [3] 3rd
+   *[other] { $nth }th
+} frame
+moco-draft-pick = Choose how many frames a draft records
+moco-draft-toggle-hint = Record only some of the frames for a quick draft of the move. Turn Draft off and record the out-of-date frames to fill in the rest.
+moco-draft-current = The draft is up to date. Turn Draft off to record the frames it skipped.
+moco-draft-stale-hint = { $count ->
+    [one] Move the rig to one frame for a draft of what is missing or out of date. The rest are kept.
+   *[other] Move the rig to { $count } frames for a draft of what is missing or out of date. The rest are kept.
+}
+moco-draft-hint = Move the rig to { $count } of frames { $start }–{ $end } on all keyed axes, record live view once it settles at each, then play the move with each held until the next. Turn Draft off and record the out-of-date frames to fill in the rest.
 moco-record-hint = Move the rig through frames { $start }–{ $end } on all keyed axes, record live view once it settles at each, then play them at the project frame rate.
 moco-record-stale-hint = { $count ->
     [one] Move the rig to the frame whose preview is missing or out of date and record it.
@@ -1677,11 +1695,13 @@ moco-loop-preview-hint = Play the recorded frames over and over at the project f
 moco-loop-stop = Stop Loop
 moco-loop-stop-hint = Stop looping the recorded frames
 moco-recorded-range = Frames { $first }–{ $last } recorded
+moco-draft-range = Draft of frames { $first }–{ $last }
 moco-preview-stop = Stop Preview
 moco-preview-stop-hint = Stop the preview and keep the frames recorded so far
 moco-coverage = Preview
 moco-coverage-count = { $current } of { $of }
 moco-coverage-current = Frame { $frame }: preview up to date
+moco-coverage-held = Frame { $frame }: skipped by the draft, which shows frame { $from } here
 moco-coverage-stale = Frame { $frame }: preview out of date. The move changed here since it was recorded.
 moco-coverage-past = Frame { $frame }: past the limits of { $names }. The rig can't get there.
 moco-coverage-missing = Frame { $frame }: no preview recorded

@@ -808,6 +808,47 @@ fn a_custom_range_is_recorded() {
     t.ok();
 }
 
+/// MC29: a draft takes some of the frames and plays as the whole move, and
+/// recording those out of date fills in the rest.
+#[test]
+fn a_draft_is_recorded_and_filled_in() {
+    let (mut t, _) = connected();
+    pull(&mut t, 0.0);
+    t.tab(Tab::Moco);
+    pick_recording(&mut t, "Whole move");
+    // Picking how many turns it on, and the toggle off and on again.
+    t.click(&t!("moco-draft-pick"));
+    t.step(vec![]);
+    t.click("Every 4th frame");
+    t.step(vec![]);
+    assert!(t.app.moco.drafting());
+    t.click("Draft every 4th");
+    assert!(!t.app.moco.drafting());
+    t.click("Draft every 4th");
+    assert!(t.app.moco.drafting());
+    t.click("Record Whole Move");
+    t.until("both ends taken", |a| {
+        a.moco.preview_progress() == Some((2, 2))
+    });
+    t.step(vec![]);
+    assert_eq!(t.app.moco.previewed(3), 2);
+    assert!(t.says("Draft of frames 1–3"));
+    assert!(t.visible(&t!("moco-loop-preview")));
+
+    pick_recording(&mut t, "Out-of-date frames");
+    assert!(t.button(&t!("moco-record-stale")).disabled, "it is drafted");
+    t.click("Draft every 4th");
+    t.step(vec![]);
+    t.click(&t!("moco-record-stale"));
+    t.until("the one between taken", |a| {
+        a.moco.preview_progress() == Some((1, 1))
+    });
+    t.step(vec![]);
+    assert_eq!(t.app.moco.previewed(3), 3);
+    assert!(t.says("Frames 1–3 recorded"));
+    t.ok();
+}
+
 /// Turns the rig following changes to the keys on or off (MC18).
 fn follow(t: &mut TestApp, on: bool) {
     let mut remembered = t.app.settings.moco();
