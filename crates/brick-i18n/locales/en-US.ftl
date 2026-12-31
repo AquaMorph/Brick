@@ -1630,6 +1630,15 @@ moco-record-range-first = First frame to record
 moco-record-range-last = Last frame to record
 moco-preview-camera = Connect a camera for live view to record a preview.
 moco-record-motor = { $name } is keyed but its motor isn't ready. Connect its controller, or remove its keys, to record.
+moco-record-past = { $name } goes past its limits on { $count ->
+    [one] frame { $frames }
+   *[other] frames { $frames }
+}. Change its keys or its limits to record.
+moco-record-time-seconds = About { $seconds } s
+moco-record-time-minutes = About { $minutes } min
+moco-record-time-both = About { $minutes } min { $seconds } s
+moco-record-time-hours = About { $hours } h { $minutes } min
+moco-record-time-hint = About how long recording takes, from each motor's speed and acceleration and the axes' settle times
 moco-recording = Stop the preview to change keys
 moco-already-keyed = This frame already has a key. Adjust its position in the panel on the right.
 moco-empty-detail = Plan a focus pull offline or choose a motor from a connected controller.
@@ -1672,6 +1681,7 @@ moco-coverage = Preview
 moco-coverage-count = { $current } of { $of }
 moco-coverage-current = Frame { $frame }: preview up to date
 moco-coverage-stale = Frame { $frame }: preview out of date. The move changed here since it was recorded.
+moco-coverage-past = Frame { $frame }: past the limits of { $names }. The rig can't get there.
 moco-coverage-missing = Frame { $frame }: no preview recorded
 moco-rig-disabled = Set a key on an axis with a connected motor or a camera with digital focus control.
 moco-controllers-none = Set Up Controllers

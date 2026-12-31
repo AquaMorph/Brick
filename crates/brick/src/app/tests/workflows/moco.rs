@@ -1612,3 +1612,78 @@ fn a_box_selects_keys_and_a_lanes_menu_makes_room() {
     assert_eq!(frames(&t), [1, 4]);
     t.ok();
 }
+
+/// MC28: a move past a motor's limits says so before it is run, on the
+/// frames it is past them, and only those cannot be recorded; the rest says
+/// how long it takes.
+#[test]
+fn a_move_past_a_limit_is_known_before_it_is_recorded() {
+    let Some(controller) = brick_moco::simulator::controller() else {
+        return;
+    };
+    let (mut t, _) = connected();
+    t.app.rig = Rig::with_controller(controller);
+    t.until("the controller", BrickApp::rig_connected);
+    let configure = |t: &mut TestApp, lines: &[&str]| {
+        let controller = t.app.rig.controllers_mut().all_mut().next().unwrap();
+        let id = controller.setup(lines.iter().map(|&l| l.to_owned()).collect());
+        t.until("the settings", |a| {
+            let controller = a.rig.controllers().all().next().unwrap();
+            controller.setup_state(id) == Some(brick_moco::SetupState::Done)
+        });
+        t.step(vec![]);
+    };
+    configure(&mut t, &["config name=rig", "config 1 max=200"]);
+    let pan = project::Axis {
+        motor: Some(project::Motor::new("rig", 1)),
+        settle: 0.0,
+        ..project::Axis::new(project::AxisKind::Motor, "Pan".into())
+    };
+    let pan = t.edit().add_axis(pan).unwrap();
+    let mut moco = project::ShotMoco::default();
+    for (frame, value) in [(1, 0.0), (11, 400.0)] {
+        let fade = project::Fade::Linear;
+        moco.set_key(pan, project::MocoKey { frame, value, fade });
+    }
+    let shot = t.take.shot_id();
+    t.edit().set_moco(shot, moco).unwrap();
+    t.tab(Tab::Moco);
+    t.step(vec![]);
+    let hover = |t: &mut TestApp, at: egui::Pos2| {
+        t.step(vec![Event::PointerMoved(at)]);
+        for _ in 0..60 {
+            t.step(vec![]);
+        }
+    };
+
+    // Frame 6 is on the limit.
+    let record = t.button("Record Current Move");
+    assert!(record.disabled);
+    let at = record.rect.center();
+    hover(&mut t, at);
+    let why = t!("moco-record-past", name = "Pan", count = 5, frames = "7–11");
+    assert!(t.says(&why), "{why}");
+    assert!(!t.says("About"));
+
+    // The frames before it can be recorded.
+    pick_recording(&mut t, "Custom range");
+    let item = t.button("Custom range").rect;
+    t.click_at(item.right_center() - egui::vec2(30.0, 0.0));
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    t.step(vec![Event::Text("6".into())]);
+    t.press(Key::Enter);
+    t.press(Key::Escape);
+    t.step(vec![]);
+    assert!(t.says("About"));
+    t.click("Record Frames 1–6");
+    t.until("six frames taken", |a| {
+        a.moco.preview_progress() == Some((6, 6))
+    });
+
+    // With the limit out of the way, so can the rest.
+    pick_recording(&mut t, "Whole move");
+    assert!(t.button("Record Whole Move").disabled);
+    configure(&mut t, &["config 1 max=400"]);
+    assert!(!t.button("Record Whole Move").disabled);
+    t.ok();
+}

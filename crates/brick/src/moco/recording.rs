@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use eframe::egui::{self, Align, Layout, Rect, Stroke, Vec2};
 
+use super::plan::recording_time;
 use super::*;
 use crate::controls::PICK_WIDTH;
 use crate::file_menu::{check_mark, menu_style};
@@ -71,7 +72,7 @@ impl Recording {
 
 /// The frames a mode records, by timeline position.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Frames {
+pub(super) enum Frames {
     From(Range<usize>),
     /// How many are out of date.
     Stale(usize),
@@ -155,8 +156,14 @@ impl MocoTab {
             let mode = self.recording.mode;
             let frames = match record_refused(axes, moco, movers) {
                 Some(refused) => Err(refused),
-                None => self.frames_of(mode, axis, moco, end),
+                None => self.frames_of(mode, axis, moco, end).and_then(|frames| {
+                    match self.past_limits(&frames, end) {
+                        Some(refused) => Err(refused),
+                        None => Ok(frames),
+                    }
+                }),
             };
+            let time = (frames.as_ref().ok()).map(|frames| self.time_of(frames, end, movers));
             let label = match mode {
                 Mode::Move => t!("moco-record-move"),
                 Mode::Stale => t!("moco-record-stale"),
@@ -180,6 +187,9 @@ impl MocoTab {
                 )
                 .on_hover_text(&hint)
                 .on_disabled_hover_text(&hint);
+            if let Some(time) = time {
+                recording_time(ui, &time);
+            }
             // The two are one button, parted by a line.
             ui.painter().vline(
                 pick.rect.left(),
@@ -204,7 +214,7 @@ impl MocoTab {
                 .align(egui::RectAlign::BOTTOM_END)
                 .align_alternatives(&[egui::RectAlign::TOP_END])
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| self.record_menu(ui, axis, moco, end));
+                .show(|ui| self.record_menu(ui, axis, moco, movers, end));
         });
     }
 
@@ -212,7 +222,14 @@ impl MocoTab {
     /// as the menu bar's are with the one picked checked, and the custom
     /// range's typed in its own row. Picking one only sets what Record does,
     /// so the rig never moves from the menu.
-    fn record_menu(&mut self, ui: &mut egui::Ui, axis: &Axis, moco: &ShotMoco, end: usize) {
+    fn record_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        axis: &Axis,
+        moco: &ShotMoco,
+        movers: Movers<'_>,
+        end: usize,
+    ) {
         ui.set_width(MENU_WIDTH);
         for mode in Mode::ALL {
             let picked = self.recording.mode == mode;
@@ -236,7 +253,12 @@ impl MocoTab {
             let row = item.rect;
             let hint = match frames {
                 Err(none) => format!("{}\n{none}", mode.hint()),
-                Ok(_) => mode.hint(),
+                Ok(frames) => {
+                    let more = self
+                        .past_limits(&frames, end)
+                        .unwrap_or_else(|| self.time_of(&frames, end, movers));
+                    format!("{}\n{more}", mode.hint())
+                }
             };
             if item.on_hover_text(hint).clicked() {
                 self.recording.mode = mode;

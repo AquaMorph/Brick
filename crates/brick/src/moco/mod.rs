@@ -37,6 +37,7 @@ mod keys;
 mod lane;
 mod lane_controls;
 mod movement;
+mod plan;
 mod preview;
 mod reach;
 mod recording;
@@ -44,6 +45,8 @@ mod units;
 mod zero;
 
 pub use brick_moco::{Rig, RigStatus};
+
+use brick_moco::Plan;
 
 use astray::Astray;
 use controller::add_motor_menu;
@@ -404,6 +407,8 @@ pub struct MocoTab {
     preview: Preview,
     /// Which frames Record records (MC6).
     recording: Recording,
+    /// What the move asks of the rig, before it is run (MC28).
+    plan: Plan,
     /// Asked to send the rig to the playhead's frame (MC5).
     move_rig: bool,
     /// What of the rig is not where the keys put it at the playhead (MC23).
@@ -468,6 +473,7 @@ impl Default for MocoTab {
             known_axes: Vec::new(),
             preview: Preview::default(),
             recording: Recording::default(),
+            plan: Plan::default(),
             move_rig: false,
             astray: Astray::default(),
             follow: Follow::default(),
@@ -764,6 +770,7 @@ impl MocoTab {
             self.follow_frame(&moco);
         }
         self.find_astray(ui.ctx(), &axes, &moco, Movers { cameras, rig });
+        self.plan.prepare(&axes, &moco, span.end(), rig, cameras);
         let playhead_then = self.timeline.playhead;
 
         egui::Panel::top("moco_toolbar")
