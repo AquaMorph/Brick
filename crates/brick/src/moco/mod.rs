@@ -47,7 +47,7 @@ mod zero;
 pub use brick_moco::{Rig, RigStatus};
 
 use brick_moco::Plan;
-use brick_ui::motion::TabMotion;
+use brick_ui::motion::{ProgressMotion, TabMotion};
 
 use astray::Astray;
 use controller::add_motor_menu;
@@ -410,6 +410,8 @@ pub struct MocoTab {
     recording: Recording,
     /// The highlight of its draft sliding between the choices (MC29).
     pace_motion: TabMotion<Pace>,
+    /// Stop Preview filling as frames are recorded (MC6).
+    stop_motion: ProgressMotion,
     /// What the move asks of the rig, before it is run (MC28).
     plan: Plan,
     /// Asked to send the rig to the playhead's frame (MC5).
@@ -477,6 +479,7 @@ impl Default for MocoTab {
             preview: Preview::default(),
             recording: Recording::default(),
             pace_motion: TabMotion::default(),
+            stop_motion: ProgressMotion::default(),
             plan: Plan::default(),
             move_rig: false,
             astray: Astray::default(),

@@ -76,7 +76,7 @@ impl MocoTab {
     }
 
     /// The timeline positions `frames` are, in a shot of `end` frames.
-    fn positions(&self, frames: &Frames, end: usize) -> Vec<usize> {
+    pub(super) fn positions(&self, frames: &Frames, end: usize) -> Vec<usize> {
         match frames {
             Frames::From(range, pace) => pace.of(range.clone()),
             Frames::Stale(_, pace) => self.preview.due(end, pace.step()),
@@ -105,6 +105,18 @@ impl MocoTab {
     pub(super) fn time_of(&self, frames: &Frames, end: usize, movers: Movers<'_>) -> String {
         let positions = self.positions(frames, end);
         about(self.plan.time(positions, movers.rig, movers.cameras))
+    }
+
+    /// About how long the frames the preview has still to take take from
+    /// where the rig is.
+    pub(super) fn time_left(&self, movers: Movers<'_>) -> String {
+        let under_way = match movers.rig.status() {
+            RigStatus::Moving { left, .. } => left,
+            _ => Duration::ZERO,
+        };
+        let queue = self.preview.left();
+        let time = (self.plan).time_under_way(queue, under_way, movers.rig, movers.cameras);
+        about(time)
     }
 }
 

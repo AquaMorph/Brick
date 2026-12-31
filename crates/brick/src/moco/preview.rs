@@ -215,6 +215,13 @@ impl Preview {
         self.run.as_ref().map(|run| (run.taken, run.of))
     }
 
+    /// The timeline positions still to take, in order.
+    pub(super) fn left(&self) -> impl Iterator<Item = usize> {
+        self.running()
+            .into_iter()
+            .flat_map(|run| run.queue.iter().copied())
+    }
+
     /// Whether a frame was taken at timeline position `index`, whether or
     /// not it is out of date.
     pub(super) fn has(&self, index: usize) -> bool {
