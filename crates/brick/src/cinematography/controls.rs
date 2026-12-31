@@ -759,11 +759,8 @@ impl CinematographyTab {
                 self.view = View::Live;
             }
         }
-        if self.countdown.is_some_and(|c| c.done(ui.ctx())) {
-            self.countdown = None;
-            if usable && !capturing {
-                actions.push(Action::TestShot);
-            }
+        if self.countdown_done(ui.ctx()) && usable && !capturing {
+            actions.push(Action::TestShot);
         }
     }
 }

@@ -156,6 +156,44 @@ impl TestApp {
         }
     }
 
+    /// A step while the window is not drawn, which `reported` says whether
+    /// the system tells the program. Returns whether it asks to be drawn.
+    fn step_unseen(&mut self, reported: bool) -> bool {
+        let ctx = self.app.ctx.clone();
+        let viewport = egui::ViewportInfo {
+            occluded: reported.then_some(true),
+            ..Default::default()
+        };
+        let input = egui::RawInput {
+            viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
+            focused: false,
+            ..Default::default()
+        };
+        let output = ctx.run_logic(&input, |ctx| {
+            eframe::App::logic(&mut self.app, ctx, &mut self.frame);
+        });
+        output
+            .viewport_commands
+            .values()
+            .flatten()
+            .any(|c| *c == egui::ViewportCommand::RequestPaintWhileHidden)
+    }
+
+    /// Runs without the window drawn or the system saying so, as on Wayland,
+    /// until `done`.
+    fn until_unseen(&mut self, what: &str, done: impl Fn(&BrickApp) -> bool) {
+        let start = Instant::now();
+        while !done(&self.app) {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "waiting for {what}, errors: {:?}",
+                self.app.errors
+            );
+            self.step_unseen(false);
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     fn until(&mut self, what: &str, done: impl Fn(&BrickApp) -> bool) {
         let start = Instant::now();
         while !done(&self.app) {

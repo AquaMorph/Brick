@@ -235,6 +235,12 @@ impl CinematographyTab {
         self.countdown.is_some()
     }
 
+    /// Whether the delay before a test shot has just run out, so it is taken
+    /// (F26).
+    pub fn countdown_done(&mut self, ctx: &egui::Context) -> bool {
+        self.countdown.take_if(|c| c.done(ctx)).is_some()
+    }
+
     pub fn stop_flicker(&mut self) {
         self.flicker.stop();
     }
