@@ -16,15 +16,17 @@ const LANE_GAP: f32 = 6.0;
 /// Space above and below the line of a lane.
 const LANE_PADDING: f32 = 7.0;
 
-/// A key dragged along its lane to another frame, and up or down to
-/// another position (MC4).
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The selected keys dragged along their lanes to other frames, or up or
+/// down to other positions (MC4, MC25).
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Drag {
-    pub(super) axis: u32,
-    pub(super) key: MocoKey,
+    /// Which of the keys the pointer has.
+    grabbed: usize,
     /// Where the pointer was when the drag started.
-    pub(super) origin: Pos2,
-    pub(super) moved: MocoKey,
+    origin: Pos2,
+    pub(super) keys: Moving,
+    /// How many frames they have moved.
+    by: i64,
 }
 
 impl MocoTab {
@@ -62,19 +64,30 @@ impl MocoTab {
             let lanes_top = area.top() + pinned;
             let mut top = lanes_top;
             let mut rows = Vec::new();
+            let mut marks = Vec::new();
             for &axis in &shown {
                 let lane = Rect::from_min_size(
                     Pos2::new(left, top),
                     Vec2::new(width - HEADER_WIDTH, self.lane_height),
                 );
-                self.lane(ui, lane, axis, saved, moco, movers, left, changes);
+                self.lane(
+                    ui, lane, axis, saved, moco, movers, left, &mut marks, changes,
+                );
                 rows.push((axis, lane));
                 top += self.lane_height + LANE_GAP;
             }
-            self.drag_key(ui, saved, axes, movers.rig, changes);
+            self.drag_keys(ui, saved, axes, movers.rig, changes);
+            self.drag_marquee(ui, &marks);
+            #[cfg(test)]
+            {
+                self.drawn = marks;
+            }
 
             let hovered = self.timeline.hovered(ui, clip, left).filter(|_| {
-                self.drag.is_none() && self.lane_drag.is_none() && !self.curves.dragging()
+                self.drag.is_none()
+                    && self.lane_drag.is_none()
+                    && self.marquee.is_none()
+                    && !self.curves.dragging()
             });
             self.timeline
                 .paint_marks(ui, area, below, left, (span.take, span.planned), hovered);
@@ -115,9 +128,11 @@ impl MocoTab {
 
     /// An axis's lane: a line as high as the axis's position, frame by
     /// frame, over a band beneath it, and its keys on it, each marked by
-    /// its fade. A click on the lane selects the axis and moves the
-    /// playhead there, and a double click adds a key there. A click on a
-    /// key selects it, and a drag moves it (MC3, MC4).
+    /// its fade, whose places are added to `marks`. A click on the lane
+    /// selects the axis and moves the playhead there, a double click adds a
+    /// key there, and a drag draws a box around keys. A click on a key
+    /// selects it, and a drag moves it and those selected with it (MC3, MC4,
+    /// MC24).
     #[allow(clippy::too_many_arguments)]
     fn lane(
         &mut self,
@@ -128,6 +143,7 @@ impl MocoTab {
         moco: &ShotMoco,
         movers: Movers<'_>,
         left: f32,
+        marks: &mut Vec<(KeyId, Pos2)>,
         changes: &mut Vec<Change>,
     ) {
         let zoom = self.timeline.zoom;
@@ -162,23 +178,11 @@ impl MocoTab {
             egui::Id::unique(("moco_lane", axis.id)),
             sense,
         );
-        if background.clicked()
-            && let Some(pointer) = background.interact_pointer_pos()
-        {
-            self.axis = Some(axis.id);
-            self.timeline.playing = None;
-            self.timeline.playhead = self
-                .timeline
-                .index_at(pointer.x, left)
-                .min(*FRAMES.end() as usize - 1);
-            self.follow_frame(moco);
-            if background.double_clicked() {
-                changes.push(self.new_key(axis, moco, movers));
-            }
-        }
+        self.lane_clicked(ui, &background, axis, moco, movers, left, changes);
 
         let keys = moco.keys(axis.id);
         if keys.is_empty() {
+            self.start_marquee(ui, &background);
             background.on_hover_text(t!("moco-lane-hint"));
             painter.text(
                 Pos2::new(clip.left().max(lane.left()) + 8.0, lane.top() + 6.0),
@@ -199,7 +203,9 @@ impl MocoTab {
             |_, _, _| fill,
         );
         let mut on_curve = false;
-        if let Some([from, to]) = self.interval(moco, axis.id) {
+        if !self.several()
+            && let Some([from, to]) = self.interval(moco, axis.id)
+        {
             let plot = curves::Plot {
                 start: center(&from),
                 end: center(&to),
@@ -217,6 +223,7 @@ impl MocoTab {
             }
             self.hold_fade(axis.id, from, fade);
         }
+        self.start_marquee(ui, &background);
         background.on_hover_text(if on_curve {
             t!("curve-lane-hint")
         } else {
@@ -226,6 +233,10 @@ impl MocoTab {
         let unit = MotorUnit::for_axis(axis, movers.rig);
         // The keys in view, over the line.
         let reach = KEY_SIZE * 2.0;
+        let chosen = match &self.drag {
+            Some(drag) => keys::ids(&drag.keys.to),
+            None => self.chosen(),
+        };
         for key in keys {
             let center = center(key);
             if center.x < clip.left() - reach || center.x > clip.right() + reach {
@@ -236,8 +247,10 @@ impl MocoTab {
                 egui::Id::unique(("moco_key", axis.id, key.frame)),
                 sense,
             );
+            let id = (axis.id, key.frame);
+            marks.push((id, center));
             let shown = selected && self.key == Some(key.frame);
-            let fill = if shown {
+            let fill = if chosen.contains(&id) {
                 theme::brick_hover()
             } else if response.hovered() {
                 theme::text()
@@ -246,21 +259,21 @@ impl MocoTab {
             };
             paint_key(&painter, center, key.fade, fill, shown);
             if response.clicked() {
+                if keys::adding(ui) {
+                    self.toggle_key(axis.id, key.frame);
+                    self.timeline.go_to(key.frame as usize - 1);
+                } else {
+                    self.select(axis.id, key.frame);
+                }
+            }
+            if response.secondary_clicked() && !chosen.contains(&id) {
                 self.select(axis.id, key.frame);
             }
+            response.context_menu(|ui| self.key_menu(ui, axis.id, moco, changes));
             if response.drag_started()
                 && let Some(origin) = ui.input(|i| i.pointer.press_origin())
-                && let Some(saved) = saved.key(axis.id, key.frame)
             {
-                self.held = None;
-                self.axis = Some(axis.id);
-                self.key = Some(key.frame);
-                self.drag = Some(Drag {
-                    axis: axis.id,
-                    key: *saved,
-                    origin,
-                    moved: *saved,
-                });
+                self.start_drag(saved, id, origin);
             }
             let tooltip = t!(
                 "moco-key-tooltip",
@@ -274,11 +287,50 @@ impl MocoTab {
         }
     }
 
-    /// Follows the pointer with the key being dragged, along its lane to
-    /// other frames, never onto another key, and up or down to another
-    /// position, only one of the two while Shift is held; once let go it is
-    /// one change (MC4).
-    fn drag_key(
+    /// Starts dragging the selected keys from `key`, selecting it alone first
+    /// unless it is one of them (MC25).
+    fn start_drag(&mut self, saved: &ShotMoco, key: KeyId, origin: Pos2) {
+        let chosen = self.chosen();
+        let chosen = if chosen.contains(&key) {
+            chosen
+        } else {
+            [key].into()
+        };
+        self.pick(chosen, Some(key));
+        self.drop_held();
+        self.marquee = None;
+        let keys = self.chosen_keys(saved);
+        let grabbed = (keys.iter()).position(|(axis, k)| (*axis, k.frame) == key);
+        self.drag = grabbed.map(|grabbed| Drag {
+            grabbed,
+            origin,
+            keys: Moving {
+                from: keys.clone(),
+                to: keys,
+            },
+            by: 0,
+        });
+    }
+
+    /// Gives a drag up, with the key it started on selected and the playhead
+    /// back on it. Returns whether there was one.
+    pub(super) fn cancel_drag(&mut self) -> bool {
+        let Some(drag) = self.drag.take() else {
+            return false;
+        };
+        if let Some((axis, key)) = drag.keys.from.get(drag.grabbed) {
+            self.axis = Some(*axis);
+            self.key = Some(key.frame);
+            self.timeline.go_to(key.frame as usize - 1);
+        }
+        true
+    }
+
+    /// Follows the pointer with the keys being dragged, along their lanes to
+    /// other frames, never onto another key, and up or down to other
+    /// positions, only one of the two for several keys or while Shift is
+    /// held; once let go it is one change (MC4, MC25).
+    fn drag_keys(
         &mut self,
         ui: &egui::Ui,
         saved: &ShotMoco,
@@ -290,42 +342,68 @@ impl MocoTab {
         let Some(drag) = self.drag.as_mut() else {
             return;
         };
-        let Some(axis) = axes.iter().find(|a| a.id == drag.axis) else {
+        let several = drag.keys.from.len() > 1;
+        if let Some(pointer) = ui.ctx().pointer_latest_pos() {
+            let mut delta = pointer - drag.origin;
+            // A slip of the hand while retiming a move must not change where
+            // it puts the rig.
+            if several || ui.input(|i| i.modifiers.shift) {
+                delta = lane_timeline::one_axis(delta);
+            }
+            let from = &drag.keys.from;
+            // Alone, a key stops at the ends.
+            let mut by = (delta.x / zoom).round() as i64;
+            if let [(_, key)] = from.as_slice() {
+                let frame = i64::from(key.frame);
+                by = by.clamp(
+                    i64::from(*FRAMES.start()) - frame,
+                    i64::from(*FRAMES.end()) - frame,
+                );
+            }
+            let lift = -delta.y / (self.lane_height - 2.0 * LANE_PADDING);
+            // Another key's frame is passed over, never landed on.
+            let moved = [by, drag.by]
+                .into_iter()
+                .find_map(|by| Some((by, Moving::shifted(saved, from, by)?)));
+            if let Some((by, moving)) = moved {
+                drag.by = by;
+                drag.keys = moving.lifted(axes, lift);
+            }
+        }
+        let grabbed = drag.keys.to.get(drag.grabbed).copied();
+        let Some((axis, key, shown)) = grabbed.and_then(|(id, key)| {
+            let axis = axes.iter().find(|axis| axis.id == id)?;
+            Some((id, key, axis))
+        }) else {
             self.drag = None;
             return;
         };
-        if let Some(pointer) = ui.ctx().pointer_latest_pos() {
-            let mut delta = pointer - drag.origin;
-            if ui.input(|i| i.modifiers.shift) {
-                delta = lane_timeline::one_axis(delta);
-            }
-            let by = (delta.x / zoom).round() as i64;
-            let range = axis.range();
-            let graph = self.lane_height - 2.0 * LANE_PADDING;
-            let lift = -delta.y / graph * (range.end() - range.start());
-            let frame = (i64::from(drag.key.frame) + by)
-                .clamp(i64::from(*FRAMES.start()), i64::from(*FRAMES.end()));
-            let frame = u32::try_from(frame).unwrap_or(drag.key.frame);
-            // Another key's frame is passed over, never landed on.
-            if frame == drag.key.frame || saved.key(drag.axis, frame).is_none() {
-                drag.moved.frame = frame;
-            }
-            drag.moved.value = axis.clamp(drag.key.value + lift);
-        }
-        let drag = *drag;
-        self.key = Some(drag.moved.frame);
+        self.axis = Some(axis);
+        self.key = Some(key.frame);
         if ui.input(|i| !i.pointer.primary_down()) {
-            self.drag = None;
-            if drag.moved != drag.key {
-                changes.push(Change::Put {
-                    axis: drag.axis,
-                    from: Some(drag.key.frame),
-                    key: drag.moved,
-                });
+            if let Some(drag) = self.drag.take() {
+                self.pick(keys::ids(&drag.keys.to), Some((axis, key.frame)));
+                changes.extend(drag.keys.change());
             }
             return;
         }
-        self.timeline.playhead = drag.moved.frame as usize - 1;
+        let value = || format_value(shown, key.value, MotorUnit::for_axis(shown, rig).as_ref());
+        let text = if several {
+            let count = drag.keys.to.len();
+            if drag.by == 0 {
+                t!("moco-drag-keys-value", count = count, value = value())
+            } else {
+                t!(
+                    "moco-drag-keys-frames",
+                    count = count,
+                    frames = drag.by.unsigned_abs(),
+                    by = format!("{:+}", drag.by)
+                )
+            }
+        } else {
+            t!("moco-drag-tooltip", frame = key.frame, value = value())
+        };
+        self.timeline.playhead = key.frame as usize - 1;
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         egui::Tooltip::always_open(
             ui.ctx().clone(),
@@ -334,21 +412,13 @@ impl MocoTab {
             egui::PopupAnchor::Pointer,
         )
         .show(|ui| {
-            ui.label(t!(
-                "moco-drag-tooltip",
-                frame = drag.moved.frame,
-                value = format_value(
-                    axis,
-                    drag.moved.value,
-                    MotorUnit::for_axis(axis, rig).as_ref()
-                )
-            ));
+            ui.label(text);
         });
     }
 
     /// An axis's header, at the left of its lane, pinned as the timeline
     /// scrolls across: its name and moving it by hand. Clicking it selects
-    /// the axis, and dragging it moves its lane among the others (MC2, MC3).
+    /// the axis, a double click every key of it, and dragging it moves its lane among the others (MC2, MC3).
     #[allow(clippy::too_many_arguments)]
     fn header(
         &mut self,
@@ -372,7 +442,11 @@ impl MocoTab {
         let drag = LaneDrag::start(ui, &response, axis.id, row);
         if response.clicked() || drag.is_some() {
             self.axis = Some(axis.id);
+            self.deselect_keys();
             self.follow_frame(moco);
+        }
+        if response.double_clicked() {
+            self.pick_axis_keys(axis.id, moco);
         }
         self.lane_drag = drag.or(self.lane_drag.take());
         let selected = self.axis == Some(axis.id);

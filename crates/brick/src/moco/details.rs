@@ -70,6 +70,10 @@ impl MocoTab {
             if taking {
                 ui.disable();
             }
+            if self.several() {
+                self.keys_details(ui, moco, changes);
+                return;
+            }
             let selected = self.key.and_then(|frame| moco.key(axis.id, frame)).copied();
             let movers = Movers { cameras, rig };
             match selected {

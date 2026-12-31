@@ -74,6 +74,20 @@ If the motor already has limits and you need to go past them, click **Lift Limit
 - Select a key to edit its frame and position in the details panel. With no key selected, changing the position creates a key at the playhead.
 - Compare the pointer above the slider (current rig position) with the target value.
 
+### Changing several keys at once
+
+Select keys across any axes, then edit them as one move:
+
+- Drag across empty parts of the lanes to draw a box around keys. Hold {{< kbd "Shift" >}} and click a key to add it or take it out. Double-click an axis’s name for all its keys, or press {{< kbd "Ctrl+A" >}} for every key in the shot.
+- Drag any selected key sideways to move them all in time, or up and down to change their positions. A drag only goes one way, so retiming a move never changes where it points.
+- In the details panel, change the first of the two **Frames** to move the selection, or the last to stretch or squeeze it.
+- **Reverse Move** plays the selected keys backward over the same frames.
+- {{< kbd "Ctrl+C" >}}, {{< kbd "Ctrl+X" >}}, and {{< kbd "Ctrl+V" >}} copy, cut, and paste keys at the playhead, including into another shot or project. Keys go to the axes with the same names. Keys copied from a single axis go to the axis you’ve selected, if it’s the same kind.
+
+If **Rig follows** is on, the rig moves when a change puts it somewhere else at the playhead. Check that nothing is in the way before you paste or reverse a move.
+
+To add or cut a pause, right-click a lane at the frame where it starts, type a number beside **Frames**, and click **Insert** or **Remove**. Later keys on every axis shift together. Lights, sounds, and frames you’ve already captured stay where they are.
+
 ### Fine adjustments
 
 Use the slider for large changes. For smaller changes, drag the number slowly or click it to type an exact position. The **−** and **+** buttons beside the number change focus by one percentage point or a motor position by one step, even when the field shows degrees or millimeters.

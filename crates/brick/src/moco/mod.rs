@@ -5,6 +5,7 @@
 //! axis is the lens's focus where the camera sets it digitally (MC2), or a
 //! motor of a Brick MOCO controller (MC9, MC10).
 
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Align, Layout, RichText, Vec2};
@@ -15,7 +16,7 @@ use crate::controls::{Icon, ToolButton};
 use crate::curves::{self, Side, shown_side};
 use crate::direct::{details_panel, dim, no_take, panel_frame};
 use crate::empty;
-use crate::keymap::{self, Command, Group};
+use crate::keymap::{self, Clip, Command, Group, take_clips};
 use crate::lane_timeline::{
     self, KeyedCommands, KeyedHints, LaneDrag, LaneTimeline, history_buttons, lane_height_of,
 };
@@ -32,6 +33,7 @@ mod details;
 mod ends;
 mod follow;
 mod jog;
+mod keys;
 mod lane;
 mod lane_controls;
 mod movement;
@@ -48,6 +50,7 @@ use controller::add_motor_menu;
 use ends::Ends;
 use follow::{Follow, Hand};
 use jog::Jog;
+use keys::{Marquee, Moving, Placed};
 use lane::Drag;
 use lane_controls::Ask;
 use preview::Preview;
@@ -232,6 +235,12 @@ enum Change {
     /// Puts keys of several axes, by id, in place as one change, keeping
     /// the axis selected (MC14).
     PutAll(Vec<(u32, MocoKey)>),
+    /// Takes keys away, then puts keys in place, any already on their frames
+    /// replaced, as one change, leaving what is selected as it is.
+    Keys {
+        remove: Vec<KeyId>,
+        put: Vec<Placed>,
+    },
     /// Takes away an axis's key on a frame.
     Remove {
         axis: u32,
@@ -280,7 +289,7 @@ struct Edit {
 struct History {
     undo: Vec<Edit>,
     redo: Vec<Edit>,
-    nudged: Nudged<KeyId>,
+    nudged: Nudged<BTreeSet<KeyId>>,
 }
 
 impl History {
@@ -292,7 +301,7 @@ impl History {
 
     /// Records moving what was at `from` to `to` a step at a time, as one
     /// change with the last when it goes on with it.
-    fn nudge(&mut self, edit: Edit, from: &KeyId, to: KeyId) {
+    fn nudge(&mut self, edit: Edit, from: &BTreeSet<KeyId>, to: BTreeSet<KeyId>) {
         if self.nudged.goes_on(from)
             && let Some(last) = self.undo.last_mut()
         {
@@ -339,6 +348,22 @@ pub struct MocoTab {
     axis: Option<u32>,
     /// The selected axis's key whose details show, by its frame.
     key: Option<u32>,
+    /// Every key selected, while there are several, the one whose details
+    /// show among them (MC24). Empty otherwise.
+    picked: BTreeSet<KeyId>,
+    marquee: Option<Marquee>,
+    /// Several keys being changed in the details or on the curve, saved once
+    /// let go as `held` is (MC25).
+    moving: Option<Moving>,
+    /// What the clipboard's keys asked for, and the keys last copied on the
+    /// tab, as text (MC26).
+    clips: Vec<Clip>,
+    copied: Option<String>,
+    /// How many frames the lanes' menus put in or take out (MC27).
+    room: u32,
+    /// Where the lanes last drew each key in view.
+    #[cfg(test)]
+    drawn: Vec<(KeyId, egui::Pos2)>,
     drag: Option<Drag>,
     /// The axis whose lane is dragged among the others, by id (MC3).
     lane_drag: Option<LaneDrag<u32>>,
@@ -414,6 +439,14 @@ impl Default for MocoTab {
             timeline: LaneTimeline::new(HEADER_WIDTH),
             axis: None,
             key: None,
+            picked: BTreeSet::new(),
+            marquee: None,
+            moving: None,
+            clips: Vec::new(),
+            copied: None,
+            room: 1,
+            #[cfg(test)]
+            drawn: Vec::new(),
             drag: None,
             lane_drag: None,
             side: Side::default(),
@@ -452,24 +485,28 @@ impl Default for MocoTab {
 }
 
 impl MocoTab {
-    /// Reads the tab's keyboard shortcuts (MC4, MC6, MC7). Stepping
-    /// repeats while its key is held.
+    /// Reads the tab's keyboard shortcuts (MC4, MC6, MC7), and the
+    /// clipboard's (MC26). Stepping repeats while its key is held.
     pub fn read_keys(&mut self, ctx: &egui::Context) {
         if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) || self.removing.is_some() {
             return;
         }
         let keymap = keymap::current(ctx);
-        self.commands
-            .extend(ctx.input_mut(|input| keymap.pressed(input, Group::Moco)));
+        let (found, clips) =
+            ctx.input_mut(|input| (keymap.pressed(input, Group::Moco), take_clips(input)));
+        self.commands.extend(found);
+        self.clips.extend(clips);
     }
 
-    /// Stops playback, a drag, and a preview being taken, for example when
+    /// Stops playback, a drag, a box, and a preview being taken, for example when
     /// another tab is shown.
     pub fn stop(&mut self) {
         self.timeline.playing = None;
         self.commands.clear();
+        self.clips.clear();
+        self.marquee = None;
         if self.curves.end_drag() {
-            self.held = None;
+            self.drop_held();
         }
         self.drag = None;
         self.lane_drag = None;
@@ -509,6 +546,19 @@ impl MocoTab {
         self.preview.count(frames)
     }
 
+    /// The keys last copied on the tab, as text.
+    #[cfg(test)]
+    pub fn copied(&self) -> Option<&str> {
+        self.copied.as_deref()
+    }
+
+    /// Where the key on `frame` of the `lane`th axis keyed was last drawn.
+    #[cfg(test)]
+    pub fn key_at(&self, frame: u32, lane: usize) -> egui::Pos2 {
+        let on_frame = self.drawn.iter().filter(|((_, f), _)| *f == frame);
+        on_frame.map(|(_, at)| *at).nth(lane).expect("a key there")
+    }
+
     /// Selects a key and opens the Controllers dialog over it.
     #[cfg(test)]
     pub fn open_controllers(&mut self, axis: Option<u32>, key: Option<u32>) {
@@ -526,17 +576,18 @@ impl MocoTab {
         u32::try_from(self.timeline.playhead + 1).unwrap_or(1)
     }
 
-    /// Selects an axis's key on `frame` and moves the playhead to it.
+    /// Selects an axis's key on `frame` alone and moves the playhead to it.
     fn select(&mut self, axis: u32, frame: u32) {
         self.axis = Some(axis);
         self.key = Some(frame);
+        self.picked.clear();
         self.timeline.go_to(frame as usize - 1);
     }
 
     /// Selects the axis of the lane above or below, as clicking its header
     /// does, unless something is being changed (MC3).
     fn select_beside(&mut self, axes: &[Axis], moco: &ShotMoco, below: bool) {
-        if self.drag.is_some() || self.lane_drag.is_some() || self.held.is_some() {
+        if self.gesturing() {
             return;
         }
         let ids = axes.iter().map(|axis| axis.id);
@@ -544,6 +595,7 @@ impl MocoTab {
             && self.axis != Some(axis)
         {
             self.axis = Some(axis);
+            self.deselect_keys();
             self.follow_frame(moco);
         }
         self.timeline.reveal_lane = true;
@@ -591,13 +643,15 @@ impl MocoTab {
                 capturing: self.capturing,
                 narrow: self.narrow,
                 recording: self.recording.fresh(),
+                copied: self.copied.take(),
+                room: self.room,
                 ..Self::default()
             };
         }
         if self.axis.is_some_and(|axis| project.axis(axis).is_none()) {
             self.axis = None;
-            self.key = None;
-            self.held = None;
+            self.deselect_keys();
+            self.drop_held();
             self.drag = None;
         }
         // Lanes dragged taller or shorter keep their height once let go
@@ -615,9 +669,10 @@ impl MocoTab {
         if self.curves.dragging() {
             if commands.contains(&Command::MocoDeselect) {
                 self.curves.end_drag();
-                self.held = None;
+                self.drop_held();
             }
             commands.clear();
+            self.clips.clear();
         }
         // A recording is of the keys as they were when it started.
         if self.previewing() {
@@ -663,13 +718,7 @@ impl MocoTab {
             self.axis = self.axis.or_else(|| axes.first().map(|axis| axis.id));
             self.follow_frame(&moco);
         }
-        // A key that has gone is no longer selected.
-        if self.drag.is_none()
-            && let (Some(axis), Some(frame)) = (self.axis, self.key)
-            && moco.key(axis, frame).is_none()
-        {
-            self.key = None;
-        }
+        self.settle_picked(&moco);
         // Frames previewed of other keys are out of date, and a loop of
         // them ends (MC6, MC19).
         self.preview.compare(&moco, &axes);
@@ -690,7 +739,7 @@ impl MocoTab {
         };
         for (command, by) in nudge::steps(commands, Command::MocoEarlier, Command::MocoLater) {
             if by != 0 {
-                self.move_key(by, &moco, &mut changes);
+                self.move_keys(by, &moco, &mut changes);
                 continue;
             }
             if command == Command::MocoKeyAll {
@@ -703,6 +752,7 @@ impl MocoTab {
             let movers = Movers { cameras, rig };
             self.run(command, span, &axes, &moco, movers, &mut changes);
         }
+        self.clipboard(ui.ctx(), &axes, &moco, rig, &mut changes, errors);
         let moco = self.holding(&saved);
         if self.previewing() {
             self.timeline.playing = None;
@@ -746,7 +796,8 @@ impl MocoTab {
         // Pressing the curve can end a field edit before the pointer
         // travels far enough to start a drag. Save the field separately
         // so Escape during the drag only cancels the curve.
-        let finishing_field = self.held.is_some() && ui.input(|i| i.pointer.primary_pressed());
+        let finishing_field = (self.held.is_some() || self.moving.is_some())
+            && ui.input(|i| i.pointer.primary_pressed());
         // The details are as wide as their left edge is dragged, saved once
         // let go (MC3).
         if self.previewing() {
@@ -793,7 +844,7 @@ impl MocoTab {
                     let row = row.inner;
                     self.astray_notice(ui, row, rig);
                 });
-            if moco.keys(axis.id).len() >= 2 {
+            if moco.keys(axis.id).len() >= 2 || self.several() {
                 self.curve_panel(ui, &axes, &moco, rig);
             }
         }
@@ -917,11 +968,13 @@ impl MocoTab {
         // Stepping with a key held down is one edit too.
         let stepping =
             self.stepping && ui.input(|i| i.keys_down.iter().any(|key| !keymap::is_modifier(*key)));
-        if ((released && !stepping) || finishing_field)
-            && !ui.ctx().text_edit_focused()
-            && let Some(held) = self.held.take()
-        {
-            changes.insert(0, held.put());
+        if ((released && !stepping) || finishing_field) && !ui.ctx().text_edit_focused() {
+            if let Some(held) = self.held.take() {
+                changes.insert(0, held.put());
+            }
+            if let Some(change) = self.moving.take().and_then(Moving::change) {
+                changes.insert(0, change);
+            }
         }
         let stay = Self::note_keyed(&changes, rig) || self.hand.is_some();
         self.fit_lanes(project, rig, &changes, errors);
@@ -939,16 +992,20 @@ impl MocoTab {
             return None;
         }
         let keys = moco.keys(axis);
-        let at = self.key.unwrap_or_else(|| self.playhead_frame());
+        // Several selected keys are not of one move.
+        let key = self.key.filter(|_| !self.several());
+        let at = key.unwrap_or_else(|| self.playhead_frame());
         let next = keys.partition_point(|k| k.frame <= at);
         let incoming =
-            self.key.is_some() && shown_side(self.side, next > 1, next < keys.len()) == Side::In;
+            key.is_some() && shown_side(self.side, next > 1, next < keys.len()) == Side::In;
         let end = if incoming { next.checked_sub(1)? } else { next };
         Some([*keys.get(end.checked_sub(1)?)?, *keys.get(end)?])
     }
 
     fn curve_panel(&mut self, ui: &mut egui::Ui, axes: &[Axis], moco: &ShotMoco, rig: &Rig) {
-        if let Some(axis) = axes.iter().find(|a| self.axis == Some(a.id))
+        if self.several() {
+            self.selection_curve(ui, moco);
+        } else if let Some(axis) = axes.iter().find(|a| self.axis == Some(a.id))
             && let Some([from, to]) = self.interval(moco, axis.id)
         {
             let keys = moco.keys(axis.id);
@@ -1018,12 +1075,14 @@ impl MocoTab {
             moco.remove_key(held.axis, held.from);
             moco.set_key(held.axis, held.key);
         }
+        if let Some(moving) = &self.moving {
+            moving.show(&mut moco);
+        }
         if let Some(hand) = &self.hand {
             moco.set_key(hand.axis, hand.key);
         }
         if let Some(drag) = &self.drag {
-            moco.remove_key(drag.axis, drag.key.frame);
-            moco.set_key(drag.axis, drag.moved);
+            drag.keys.show(&mut moco);
         }
         moco
     }
@@ -1085,8 +1144,8 @@ impl MocoTab {
             return;
         }
         let nudged = match (std::mem::take(&mut self.nudging), changes.as_slice()) {
-            (true, &[Change::Put { axis, from, key }]) => {
-                from.map(|from| ((axis, from), (axis, key.frame)))
+            (true, [Change::Keys { remove, put }]) => {
+                Some((remove.iter().copied().collect(), keys::ids(put)))
             }
             _ => None,
         };
@@ -1114,6 +1173,7 @@ impl MocoTab {
                     if from != Some(key.frame) {
                         self.axis = Some(axis);
                         self.key = Some(key.frame);
+                        self.picked.clear();
                     }
                     keyed = true;
                 }
@@ -1123,6 +1183,15 @@ impl MocoTab {
                         if self.axis == Some(axis) {
                             self.key = Some(key.frame);
                         }
+                        keyed = true;
+                    }
+                }
+                Change::Keys { remove, put } => {
+                    for (axis, frame) in remove {
+                        keyed |= moco.remove_key(axis, frame).is_some();
+                    }
+                    for (axis, key) in put {
+                        moco.set_key(axis, key);
                         keyed = true;
                     }
                 }
@@ -1182,11 +1251,7 @@ impl MocoTab {
                 after: after.clone(),
             };
             match nudged {
-                Some((from, to)) => {
-                    self.history.nudge(edit, &from, to);
-                    // The playhead goes with it, as in a drag.
-                    self.timeline.go_to(to.1 as usize - 1);
-                }
+                Some((from, to)) => self.history.nudge(edit, &from, to),
                 None => self.history.record(edit),
             }
             self.known = Some(after);
@@ -1211,8 +1276,9 @@ impl MocoTab {
             .is_some_and(|known| known != current || removed)
         {
             self.history = History::default();
-            self.held = None;
+            self.drop_held();
             self.drag = None;
+            self.marquee = None;
         }
     }
 
@@ -1246,8 +1312,9 @@ impl MocoTab {
             errors.push(t!("error-moco-history-out-of-date"));
             return;
         }
-        self.held = None;
+        self.drop_held();
         self.drag = None;
+        self.marquee = None;
         if let Err(e) = project.set_moco(id, to.clone()) {
             errors.push(if forward {
                 t!("error-redo", error = e.to_string())
@@ -1266,7 +1333,7 @@ impl MocoTab {
                 self.side = Side::Out;
                 self.select(axis, frame);
             }
-            None => self.key = None,
+            None => self.deselect_keys(),
         }
         self.known = Some(to.clone());
         if forward {
@@ -1301,9 +1368,15 @@ impl MocoTab {
             Command::MocoNextKey => return self.go_to_key(axes, moco, true),
             Command::MocoLaneAbove => return self.select_beside(axes, moco, false),
             Command::MocoLaneBelow => return self.select_beside(axes, moco, true),
+            Command::MocoIncrease | Command::MocoDecrease if self.several() => {
+                let by = step_of(command).unwrap_or_default();
+                return self.step_keys(by, axes, moco, changes);
+            }
             Command::MocoIncrease | Command::MocoDecrease => {
                 if let Some(axis) = self.target_axis(axes)
                     && self.drag.is_none()
+                    && self.marquee.is_none()
+                    && self.moving.is_none()
                     && (self.held.is_none() || self.stepping)
                 {
                     let mut key = match self.held {
@@ -1331,15 +1404,12 @@ impl MocoTab {
                 }
                 return;
             }
-            Command::MocoRemove => {
-                if let (Some(axis), Some(frame)) = (self.axis, self.key) {
-                    changes.push(Change::Remove { axis, frame });
-                }
-                return;
-            }
+            Command::MocoRemove => return self.remove_chosen(changes),
+            Command::MocoSelectAll => return self.pick_all(moco),
             Command::MocoDeselect => {
-                if self.drag.take().is_none() && self.lane_drag.take().is_none() {
-                    self.key = None;
+                if !self.cancel_drag() && self.lane_drag.take().is_none() && !self.cancel_marquee()
+                {
+                    self.deselect_keys();
                 }
                 return;
             }
@@ -1352,44 +1422,6 @@ impl MocoTab {
     fn send_rig(&mut self) {
         self.timeline.playing = None;
         self.move_rig = true;
-    }
-
-    /// Moves the selected key `steps` frames later, or earlier, passing over
-    /// the axis's other keys as a drag does (MC4).
-    fn move_key(&mut self, steps: i64, moco: &ShotMoco, changes: &mut Vec<Change>) {
-        let (Some(axis), Some(from)) = (self.axis, self.key) else {
-            return;
-        };
-        let Some(key) = moco.key(axis, from) else {
-            return;
-        };
-        if self.drag.is_some() || self.held.is_some() {
-            return;
-        }
-        let mut frame = from;
-        for _ in 0..steps.abs() {
-            let mut to = i64::from(frame);
-            let free = loop {
-                to += steps.signum();
-                match u32::try_from(to).ok().filter(|to| FRAMES.contains(to)) {
-                    None => break None,
-                    Some(to) if to == from || moco.key(axis, to).is_none() => break Some(to),
-                    Some(_) => {}
-                }
-            };
-            let Some(free) = free else {
-                break;
-            };
-            frame = free;
-        }
-        if frame != from {
-            self.nudging = true;
-            changes.push(Change::Put {
-                axis,
-                from: Some(from),
-                key: MocoKey { frame, ..*key },
-            });
-        }
     }
 
     /// The frame of the selected axis's previous or next key from the
@@ -1452,7 +1484,15 @@ impl MocoTab {
             {
                 changes.push(self.new_key(axis, moco, movers));
             }
-            let hint = keymap::hint(ui.ctx(), Command::MocoRemove, t!("remove-key-hint"));
+            let hint = keymap::hint(
+                ui.ctx(),
+                Command::MocoRemove,
+                if self.several() {
+                    t!("shortcut-lighting-remove")
+                } else {
+                    t!("remove-key-hint")
+                },
+            );
             if ui
                 .add_enabled(
                     self.key.is_some() && !taking,
@@ -1465,9 +1505,8 @@ impl MocoTab {
                     t!("moco-remove-key-disabled")
                 })
                 .clicked()
-                && let (Some(axis), Some(frame)) = (self.axis, self.key)
             {
-                changes.push(Change::Remove { axis, frame });
+                self.remove_chosen(changes);
             }
             ui.add_space(12.0);
             self.controllers_button(ui, movers.rig);

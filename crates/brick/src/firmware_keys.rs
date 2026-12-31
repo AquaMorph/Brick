@@ -203,7 +203,11 @@ static KEYS: [FirmwareKey; 61] = [
     key(
         "SELECT_ALL_KEYS",
         Key::A,
-        &[Command::LightingSelectAll, Command::Drawings],
+        &[
+            Command::LightingSelectAll,
+            Command::MocoSelectAll,
+            Command::Drawings,
+        ],
     ),
     key(
         "PREVIOUS_KEY",

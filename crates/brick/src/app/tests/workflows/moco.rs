@@ -2,6 +2,7 @@
 //! and on the Animation tab on each frame captured (MC5, MC8).
 use super::*;
 use camera::{CameraInfo, Frame};
+use egui::accesskit::Role;
 use std::sync::Mutex;
 
 const FOCUSING: &str = "focusing";
@@ -1469,4 +1470,145 @@ fn lanes_are_dragged_into_another_order() {
     assert_eq!(names(&t), ["Slide", "Tilt", "Pan"]);
     t.reopen();
     assert_eq!(names(&t), ["Slide", "Tilt", "Pan"]);
+}
+
+/// MC24, MC25: the keys of several axes are moved, stretched, reversed, and
+/// removed together, each as one change, wherever the playhead is.
+#[test]
+fn several_keys_are_changed_as_one() {
+    let mut t = TestApp::new();
+    let shot = t.take.shot_id();
+    let mut moco = project::ShotMoco::default();
+    for (motor, name) in [(1, "Pan"), (2, "Tilt")] {
+        let mut axis = project::Axis::new(project::AxisKind::Motor, name.into());
+        axis.motor = Some(project::Motor::new("rig", motor));
+        let axis = t.edit().add_axis(axis).unwrap();
+        for (frame, value) in [(1, 0.0), (11, 1000.0)] {
+            let fade = project::Fade::Linear;
+            moco.set_key(axis, project::MocoKey { frame, value, fade });
+        }
+    }
+    t.edit().set_moco(shot, moco).unwrap();
+    let keys = |t: &TestApp| -> Vec<(u32, u32, f32)> {
+        let moco = t.project().shot(shot).unwrap().moco();
+        let keys = moco.tracks.iter().flat_map(|track| {
+            let keys = track.keys.iter();
+            keys.map(|key| (track.axis, key.frame, key.value))
+        });
+        keys.collect()
+    };
+    let start = keys(&t);
+    let (pan, tilt) = (start[0].0, start[2].0);
+    t.tab(Tab::Moco);
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    t.step(vec![]);
+    assert!(t.says(&t!("moco-keys-section", count = 4, axes = 2).to_uppercase()));
+
+    // A drag to the right, a little up, only moves them along.
+    let from = t.moco_key(11, 1);
+    t.drag((from, from + egui::vec2(60.0, -9.0)), true);
+    assert_eq!(keys(&t), start, "canceled");
+    t.drag((from, from + egui::vec2(60.0, -9.0)), false);
+    let moved = keys(&t);
+    let by = moved[0].1 - 1;
+    assert!(by > 0);
+    let along: Vec<_> = start.iter().map(|&(a, f, v)| (a, f + by, v)).collect();
+    assert_eq!(moved, along);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(keys(&t), start);
+
+    // The last frame, typed at the right of the details, stretches the move.
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    t.step(vec![]);
+    let fields = t
+        .inputs
+        .iter()
+        .filter(|(role, _)| *role == Role::SpinButton);
+    let last = fields.map(|(_, at)| *at).max_by(|a, b| a.x.total_cmp(&b.x));
+    t.click_at(last.unwrap());
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    t.step(vec![Event::Text("21".into())]);
+    assert_eq!(keys(&t), start, "until it is entered");
+    t.press(Key::Enter);
+    t.step(vec![]);
+    let last: Vec<u32> = keys(&t).iter().map(|key| key.1).collect();
+    assert_eq!(last, [1, 21, 1, 21]);
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(keys(&t), start);
+
+    // Up and Down, and Alt with an arrow, change them all.
+    t.shortcut(Key::A, Modifiers::COMMAND);
+    t.press(Key::ArrowUp);
+    t.shortcut(Key::ArrowRight, Modifiers::ALT);
+    t.step(vec![]);
+    let stepped = [
+        (pan, 2, 1.0),
+        (pan, 12, 1001.0),
+        (tilt, 2, 1.0),
+        (tilt, 12, 1001.0),
+    ];
+    assert_eq!(keys(&t), stepped);
+    t.click(&t!("moco-reverse"));
+    let reversed = [
+        (pan, 2, 1001.0),
+        (pan, 12, 1.0),
+        (tilt, 2, 1001.0),
+        (tilt, 12, 1.0),
+    ];
+    assert_eq!(keys(&t), reversed);
+
+    // Cut, and pasted at the playhead in the place of what was there.
+    t.step(vec![Event::Copy]);
+    t.step(vec![]);
+    let text = t.app.moco.copied().unwrap().to_owned();
+    t.step(vec![Event::Cut]);
+    assert!(keys(&t).is_empty());
+    t.press(Key::Home);
+    t.step(vec![Event::Paste(text)]);
+    let pasted = [
+        (pan, 1, 1001.0),
+        (pan, 11, 1.0),
+        (tilt, 1, 1001.0),
+        (tilt, 11, 1.0),
+    ];
+    assert_eq!(keys(&t), pasted);
+    t.press(Key::Delete);
+    assert!(keys(&t).is_empty());
+    t.shortcut(Key::Z, Modifiers::COMMAND);
+    assert_eq!(keys(&t), pasted);
+    t.ok();
+}
+
+/// MC24, MC27: a box selects the keys in it, and a lane's menu puts frames in
+/// on every axis from the frame clicked.
+#[test]
+fn a_box_selects_keys_and_a_lanes_menu_makes_room() {
+    let mut t = TestApp::new();
+    let axis = pull(&mut t, 0.0);
+    let shot = t.take.shot_id();
+    let frames = |t: &TestApp| -> Vec<u32> {
+        let moco = t.project().shot(shot).unwrap().moco();
+        moco.keys(axis).iter().map(|key| key.frame).collect()
+    };
+    t.tab(Tab::Moco);
+    let (first, last) = (t.moco_key(1, 0), t.moco_key(3, 0));
+    let corner = egui::pos2(last.x + 40.0, first.y + 5.0);
+    t.drag((corner, egui::pos2(first.x - 5.0, last.y - 5.0)), false);
+    t.step(vec![]);
+    assert!(t.says(&t!("moco-keys-section", count = 2, axes = 1).to_uppercase()));
+    assert_eq!(frames(&t), [1, 3]);
+
+    let middle = egui::pos2(first.x.midpoint(last.x), first.y);
+    t.step(vec![Event::PointerMoved(middle)]);
+    for pressed in [true, false] {
+        t.step(vec![Event::PointerButton {
+            pos: middle,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+    t.click(&t!("moco-room-insert"));
+    assert_eq!(frames(&t), [1, 4]);
+    t.ok();
 }

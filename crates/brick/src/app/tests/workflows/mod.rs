@@ -140,8 +140,10 @@ impl TestApp {
             {
                 self.labels.push(text.to_owned());
             }
-            if matches!(node.role(), Role::TextInput | Role::MultilineTextInput)
-                && let Some(rect) = node.bounds()
+            if matches!(
+                node.role(),
+                Role::TextInput | Role::MultilineTextInput | Role::SpinButton
+            ) && let Some(rect) = node.bounds()
             {
                 self.inputs.push((
                     node.role(),
@@ -268,6 +270,12 @@ impl TestApp {
         // By its name, clear of the buttons under it.
         let at = |row: egui::Rect| row.left_top() + egui::vec2(20.0, 8.0);
         self.drag((at(rows[from]), at(rows[to])), cancel);
+    }
+
+    /// Where the MOCO tab drew the key on `frame` of the `lane`th lane.
+    fn moco_key(&mut self, frame: u32, lane: usize) -> egui::Pos2 {
+        self.step(vec![]);
+        self.app.moco.key_at(frame, lane)
     }
 
     /// Drags from one point to another, or cancels it with Escape before
