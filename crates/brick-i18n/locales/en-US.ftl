@@ -1641,7 +1641,7 @@ moco-record-mode-whole = Whole move
 moco-record-mode-whole-hint = Record every frame of the shot from scratch, even those that are up to date.
 moco-record-mode-range = Custom range
 moco-record-mode-range-hint = Record from one frame to another.
-moco-record-stale-count = { $count ->
+moco-record-count = { $count ->
     [one] 1 frame
    *[other] { $count } frames
 }
@@ -1660,6 +1660,8 @@ moco-record-time-seconds = About { $seconds } s
 moco-record-time-minutes = About { $minutes } min
 moco-record-time-both = About { $minutes } min { $seconds } s
 moco-record-time-hours = About { $hours } h { $minutes } min
+moco-record-time-left = { $time } left
+moco-record-time-hint = About how long recording takes, from each motor's speed and acceleration and the axes' settle times
 moco-recording = Stop the preview to change keys
 moco-already-keyed = This frame already has a key. Adjust its position in the panel on the right.
 moco-empty-detail = Plan a focus pull offline or choose a motor from a connected controller.
@@ -1992,9 +1994,10 @@ moco-rig-astray-axes = Not at frame { $frame }: { $names }
 moco-rig-astray-hint = These axes aren't where their keys put them at the playhead. Move Rig Here sends every axis.
 moco-rig-blocked = Can't get to frame { $frame }
 moco-rig-jogging = Moving
-moco-preview-progress = Recorded { $taken } of { $of }
-moco-preview-moving = Frame { $frame }: waiting for the rig, about { $seconds } s
-moco-preview-taking = Frame { $frame }: capturing live view
+moco-preview-frame = Recording frame { $frame }
+moco-preview-progress = { $taken } of { $of }
+moco-preview-moving = Waiting for the rig, about { $seconds } s
+moco-preview-taking = Capturing live view
 error-save-moco = Could not save the shot's camera moves: { $error }
 error-save-axis = Could not save the axis: { $error }
 error-remove-axis = Could not remove the axis: { $error }

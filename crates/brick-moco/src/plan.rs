@@ -192,15 +192,30 @@ impl Plan {
         rig: &Rig,
         cameras: &Cameras,
     ) -> Duration {
+        self.time_under_way(queue, Duration::ZERO, rig, cameras)
+    }
+
+    /// [`Self::time`] for a rig already on its way to the first of `queue`,
+    /// which it takes at least `left` more to get to and settle at. Motors
+    /// already there may still be settling, which where they are cannot say.
+    pub fn time_under_way(
+        &self,
+        queue: impl IntoIterator<Item = usize>,
+        left: Duration,
+        rig: &Rig,
+        cameras: &Cameras,
+    ) -> Duration {
         let mut from: Vec<Option<i64>> = self
             .driven
             .iter()
             .map(|of| rig.current(&of.axis, cameras).map(|now| of.place(now)))
             .collect();
         let mut seconds = 0.0;
+        let mut least = left.as_secs_f64();
         for index in queue {
             let to = self.at(index);
-            seconds += self.leg(&from, to) + TAKE;
+            seconds += self.leg(&from, to).max(least) + TAKE;
+            least = 0.0;
             for (from, to) in from.iter_mut().zip(to) {
                 *from = Some(*to);
             }
@@ -370,6 +385,22 @@ mod tests {
         plan.prepare(&[axis], &moco, 3, &Rig::default(), &cameras);
         assert_eq!(plan.frames(), 3);
         assert_eq!(plan.past(0).count(), 0);
+    }
+
+    /// MC28: the time the rig still needs to settle for the first frame
+    /// counts, though it is already where the frame puts it.
+    #[test]
+    fn settling_under_way_is_counted() {
+        let cameras = Cameras::new(std::sync::Arc::new(|| {}), None, Vec::new());
+        let left = |queue: &[usize]| {
+            let queue = queue.iter().copied();
+            let left = Duration::from_secs(2);
+            let plan = Plan::default();
+            let time = plan.time_under_way(queue, left, &Rig::default(), &cameras);
+            time.as_secs_f64()
+        };
+        close(left(&[4, 5]), 2.0 + 2.0 * TAKE);
+        close(left(&[]), 0.0);
     }
 
     /// MF7: the time worked out is the one the firmware replies with, for

@@ -1,7 +1,8 @@
 //! How a tab switch eases rather than snaps (U12): the brick red highlight
 //! in the tab bar slides from the old tab to the new one, and the new tab
 //! fades in. The highlight of the buttons that pick the panel beside the
-//! Animation tab's viewer slides the same way.
+//! Animation tab's viewer slides the same way. The fill of a button that
+//! shows progress glides too (MC6).
 
 use egui::{Rect, emath::easing};
 
@@ -104,6 +105,44 @@ pub fn paint_lit(
     paint(&painter.with_clip_rect(lit), theme::on_brick());
 }
 
+/// Seconds [`ProgressMotion`] takes to cover most of the way to where the
+/// work has got.
+const PROGRESS_EASE: f32 = 0.12;
+
+/// How far along some work is as it is painted: it glides to how far the
+/// work has got, and never goes back.
+#[derive(Debug, Default)]
+pub struct ProgressMotion {
+    share: f32,
+    begun: f32,
+}
+
+impl ProgressMotion {
+    /// Follows work that is `share` along, from 0 to 1, `dt` seconds after
+    /// it was last painted.
+    pub fn follow(&mut self, share: f32, dt: f32) {
+        let ease = 1.0 - (-dt.max(0.0) / PROGRESS_EASE).exp();
+        self.share += (share.clamp(0.0, 1.0) - self.share).max(0.0) * ease;
+        self.begun += (1.0 - self.begun) * ease;
+    }
+
+    /// Starts over, for other work.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// How far along to paint the work, from 0 to 1.
+    pub fn share(&self) -> f32 {
+        self.share
+    }
+
+    /// How far what shows the progress has come in, from 0 as the work
+    /// begins to 1.
+    pub fn begun(&self) -> f32 {
+        self.begun
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,5 +226,25 @@ mod tests {
         motion.show(None, 5.0);
         motion.show(Some(Tab::Direct), 6.0);
         assert_eq!(motion.highlight(&buttons(), 6.0), Some(button(0.0)));
+    }
+
+    /// MC6: progress glides on however often it is painted, and not back.
+    #[test]
+    fn progress_glides_and_never_goes_back() {
+        let mut coarse = ProgressMotion::default();
+        coarse.follow(0.5, 0.1);
+        let mut fine = ProgressMotion::default();
+        for _ in 0..10 {
+            fine.follow(0.5, 0.01);
+        }
+        assert!((coarse.share() - fine.share()).abs() < 1e-4);
+        assert!(coarse.share() > 0.0 && coarse.share() < 0.5);
+        let had = coarse.share();
+        coarse.follow(0.0, 0.1);
+        assert_eq!(coarse.share(), had);
+        coarse.follow(1.0, 10.0);
+        assert!(coarse.share() > 0.999 && coarse.begun() > 0.999);
+        coarse.reset();
+        assert_eq!((coarse.share(), coarse.begun()), (0.0, 0.0));
     }
 }

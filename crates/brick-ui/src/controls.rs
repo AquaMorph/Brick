@@ -874,6 +874,9 @@ pub struct ToolButton {
     on_fill: bool,
     /// Whether a line is drawn around it.
     framed: bool,
+    /// How far along what it stops is, and how far the rest of it has
+    /// darkened, both from 0 to 1.
+    progress: Option<(f32, f32)>,
 }
 
 impl ToolButton {
@@ -890,6 +893,7 @@ impl ToolButton {
             room_for: Vec::new(),
             on_fill: true,
             framed: false,
+            progress: None,
         }
     }
 
@@ -905,6 +909,7 @@ impl ToolButton {
             room_for: Vec::new(),
             on_fill: true,
             framed: false,
+            progress: None,
         }
     }
 
@@ -937,6 +942,14 @@ impl ToolButton {
     /// where text alone would not show how far each reaches.
     pub fn framed(mut self) -> Self {
         self.framed = true;
+        self
+    }
+
+    /// Fills a primary button from the left only as far as `share`, from 0
+    /// to 1, and darkens the rest, for one that stops what is that far along.
+    /// `begun` is how far the rest has darkened, from 0 to 1, as it starts.
+    pub fn progress(mut self, share: f32, begun: f32) -> Self {
+        self.progress = Some((share.clamp(0.0, 1.0), begun.clamp(0.0, 1.0)));
         self
     }
 
@@ -1006,7 +1019,13 @@ impl Widget for ToolButton {
             Kind::Toggle(_) | Kind::Plain => (Color32::TRANSPARENT, theme::text()),
         };
         let painter = ui.painter();
-        painter.rect_filled(rect, 0.0, fill);
+        if let Some((share, begun)) = self.progress {
+            painter.rect_filled(rect, 0.0, fill.lerp_to_gamma(Color32::BLACK, 0.4 * begun));
+            let done = Vec2::new(rect.width() * share, rect.height());
+            painter.rect_filled(Rect::from_min_size(rect.min, done), 0.0, fill);
+        } else {
+            painter.rect_filled(rect, 0.0, fill);
+        }
         if self.framed {
             painter.rect_stroke(
                 rect,

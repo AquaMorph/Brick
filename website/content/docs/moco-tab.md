@@ -124,11 +124,11 @@ Moving the playhead leaves the rig in place, so send it there when you want to l
   - **Custom range**: the first and last frames you type.
 - To check the timing of a long move sooner, set **Draft**, above **Record**, to **2nd**, **3rd**, or **4th**, and record. Brick then takes only every 2nd, 3rd, or 4th frame. The draft plays at full speed, holding each frame until the next one recorded. After you change a key, record **Out-of-date frames** to draft only what changed. To fill in the skipped frames, set **Draft** to **Off** and record **Out-of-date frames**. The bar under the ruler shows the frames a draft skipped as a short gray band.
 - The bar under the ruler shows which frames have an up-to-date preview: a tall gray band where they do, and a thin red line where the move changed since or nothing was recorded yet. Undoing a change brings its previews back. Where the rig stays still for several frames, recording one of them covers them all.
-- Hover over **Record**, or a choice in its menu, to see about how long recording takes, from the motors’ speeds and the axes’ settle times.
+- The line above **Record** says how many frames it takes and about how long that is, from the motors’ speeds and the axes’ settle times. While it records, the line shows the time left. Hover over a choice in the menu to see its time before you pick it.
 - If the keys put a motor past its soft limits, those frames are marked before you run the move: a red band on the motor’s lane, starting at the limit, and a tall red band on the bar under the ruler. Brick won’t record frames that include them, and hovering over **Record** says which motor and which frames. Move the keys or change the motor’s limits, or record other frames with **Custom range**.
 - You can switch to another program or workspace while a preview records. The rig keeps moving, and Brick’s **E-Stop** is out of sight until you come back to its window.
 - Keys stay locked while a preview records. Every keyed motor must be connected.
-- **Stop Preview** ends the run and keeps the previews collected so far.
+- **Stop Preview** fills up as frames are recorded. Click it to end the run and keep the previews collected so far.
 
 ## Emergency stop
 

@@ -817,10 +817,15 @@ fn a_draft_is_recorded_and_filled_in() {
     t.tab(Tab::Moco);
     pick_recording(&mut t, "Whole move");
     assert!(!t.app.moco.drafting());
+    assert!(t.says("3 frames"));
     t.click("4th");
     t.step(vec![]);
     assert!(t.app.moco.drafting());
+    assert!(t.says("2 frames"), "the line over Record is of the draft");
     t.click("Record Whole Move");
+    t.step(vec![]);
+    assert!(t.says("0 of 2"));
+    assert!(t.says("About 1 s left") || t.says("About 2 s left"));
     t.until("both ends taken", |a| {
         a.moco.preview_progress() == Some((2, 2))
     });

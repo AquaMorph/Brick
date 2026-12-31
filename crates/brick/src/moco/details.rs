@@ -229,10 +229,10 @@ impl MocoTab {
         live_monitor(&painter, area, live.as_ref(), cameras);
     }
 
-    /// Where the rig is, or how far a preview has got, on one line that
+    /// Where the rig is, or the frame a preview is taking, on one line that
     /// keeps its place, with Stop Rig at its right while a motor moves, or
     /// else looping the preview once there is one, and a band under it for
-    /// how far along it is (MC5, MC6, MC9). Returns whether motors have been
+    /// how far along a move is (MC5, MC6, MC9). Returns whether motors have been
     /// moving for long enough to show it.
     fn rig_status(
         &mut self,
@@ -256,20 +256,14 @@ impl MocoTab {
         let status = rig.status();
         let here = self.playhead_frame();
         let (state, text) = if let Some(at) = taking {
-            let (taken, of) = self.preview.progress().unwrap_or_default();
-            progress = Some(taken as f32 / of.max(1) as f32);
             detail = Some(match status {
                 Status::Moving { left, .. } => t!(
                     "moco-preview-moving",
-                    frame = at + 1,
                     seconds = format!("{:.1}", left.as_secs_f32())
                 ),
-                _ => t!("moco-preview-taking", frame = at + 1),
+                _ => t!("moco-preview-taking"),
             });
-            (
-                Dot::Lit,
-                t!("moco-preview-progress", taken = taken, of = of),
-            )
+            (Dot::Lit, t!("moco-preview-frame", frame = at + 1))
         } else {
             match (status, rig.frame()) {
                 (Status::Moving { left, total }, Some(frame)) => {

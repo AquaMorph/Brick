@@ -1,6 +1,6 @@
 //! Recording a preview from the bottom of the details: one button, the menu
-//! beside it that picks which frames it records (MC6), and whether it is a
-//! draft (MC29).
+//! beside it that picks which frames it records (MC6), whether it is a draft
+//! (MC29), and about how long it takes (MC28).
 
 use std::ops::Range;
 
@@ -11,11 +11,13 @@ use crate::controls::{ICON_SIZE, SEGMENT_HEIGHT, segmented_with_hints};
 use crate::file_menu::{check_mark, menu_style};
 
 /// How tall all of it is, before it is first laid out.
-const PANEL_HEIGHT: f32 = 96.0;
+const PANEL_HEIGHT: f32 = 124.0;
 /// How tall Record and its arrow are, the largest buttons of the tab.
 const RECORD_HEIGHT: f32 = 40.0;
 /// The width of the arrow.
 const ARROW_WIDTH: f32 = 36.0;
+/// The height of the line over Record saying how long it takes.
+const TIME_HEIGHT: f32 = 20.0;
 /// The widest the choices of a draft get.
 const DRAFT_WIDTH: f32 = 220.0;
 /// The size of the menu's rows, and of the custom range's fields in its own.
@@ -204,9 +206,10 @@ impl MocoTab {
     }
 
     /// Record and all it is set to, kept at the bottom of the details however
-    /// far they are scrolled: whether it takes a draft, and the button with
-    /// the arrow that picks its frames, or Stop Preview in their place while
-    /// it does (MC6, MC28, MC29).
+    /// far they are scrolled: whether it takes a draft, how many frames and
+    /// about how long that is, and the button with the arrow that picks its
+    /// frames, or Stop Preview in their place while it does (MC6, MC28,
+    /// MC29).
     pub(super) fn record_panel(
         &mut self,
         ui: &mut egui::Ui,
@@ -227,21 +230,35 @@ impl MocoTab {
                 ui.separator();
                 ui.add_space(6.0);
                 self.draft_controls(ui);
-                ui.add_space(10.0);
+                ui.add_space(8.0);
                 if self.previewing() {
-                    self.stop_controls(ui);
+                    self.stop_controls(ui, movers);
                 } else {
+                    self.stop_motion.reset();
                     self.record_controls(ui, axis, axes, moco, movers, end);
                 }
             });
     }
 
-    /// The button that stops the preview, where Record is.
-    fn stop_controls(&mut self, ui: &mut egui::Ui) {
+    /// The button that stops the preview, where Record is, filled as far as
+    /// the preview has got, under how much of it is left.
+    fn stop_controls(&mut self, ui: &mut egui::Ui, movers: Movers<'_>) {
+        let (taken, of) = self.preview.progress().unwrap_or_default();
+        time_line(
+            ui,
+            Some((
+                t!("moco-preview-progress", taken = taken, of = of),
+                t!("moco-record-time-left", time = self.time_left(movers)),
+            )),
+        );
+        let dt = ui.input(|i| i.stable_dt).min(0.1);
+        self.stop_motion.follow(self.share_taken(movers.rig), dt);
+        ui.ctx().request_repaint();
         let stop = ToolButton::icon_text(Icon::Stop, t!("moco-preview-stop"))
             .min_width(ui.available_width())
             .height(RECORD_HEIGHT)
-            .primary();
+            .primary()
+            .progress(self.stop_motion.share(), self.stop_motion.begun());
         if ui
             .add(stop)
             .on_hover_text(t!("moco-preview-stop-hint"))
@@ -251,8 +268,25 @@ impl MocoTab {
         }
     }
 
-    /// Record, whose hint says what it would record and about how long that
-    /// takes, or why it cannot, and the arrow that picks its frames.
+    /// How far along the preview is, from 0 to 1, counting how far the rig
+    /// is on its way to the frame being taken.
+    fn share_taken(&self, rig: &Rig) -> f32 {
+        let (taken, of) = self.preview.progress().unwrap_or_default();
+        // Until it is sent there, it is still where the last frame was.
+        let sent = (self.preview.at()).is_some_and(|at| rig.frame() == Some(at as u32 + 1));
+        let way = match rig.status() {
+            RigStatus::Moving { left, total } if sent => {
+                1.0 - left.as_secs_f32() / total.as_secs_f32().max(f32::EPSILON)
+            }
+            RigStatus::InPosition if sent => 1.0,
+            _ => 0.0,
+        };
+        (taken as f32 + way.clamp(0.0, 1.0)) / of.max(1) as f32
+    }
+
+    /// Record, under how many frames it would record and about how long that
+    /// takes, with a hint saying what it does or why it cannot, and the arrow
+    /// that picks its frames.
     fn record_controls(
         &mut self,
         ui: &mut egui::Ui,
@@ -282,12 +316,17 @@ impl MocoTab {
             }
         };
         let hint = match &frames {
-            Ok(frames) => {
-                let time = self.time_of(frames, end, movers);
-                format!("{}\n{time}", frames.hint())
-            }
+            Ok(frames) => frames.hint(),
             Err(refused) => refused.clone(),
         };
+        let time = frames.as_ref().ok().map(|frames| {
+            let count = self.positions(frames, end).len();
+            (
+                t!("moco-record-count", count = count),
+                self.time_of(frames, end, movers),
+            )
+        });
+        time_line(ui, time);
         let (record, pick) = ui
             .horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -363,7 +402,7 @@ impl MocoTab {
                 _ if mode == Mode::Range => String::new(),
                 Ok(Frames::From(range, _)) if range.is_empty() => String::new(),
                 Ok(Frames::From(range, _)) => format!("{}–{}", range.start + 1, range.end),
-                Ok(Frames::Stale(count, _)) => t!("moco-record-stale-count", count = *count),
+                Ok(Frames::Stale(count, _)) => t!("moco-record-count", count = *count),
                 Err(_) => t!("moco-record-none"),
             };
             let label = mode.label();
@@ -478,6 +517,24 @@ impl MocoTab {
             }
         });
     }
+}
+
+/// The line over Record: how many frames at its left, and about how long they
+/// take at its right. It keeps its room without them, so nothing around it
+/// moves.
+fn time_line(ui: &mut egui::Ui, line: Option<(String, String)>) {
+    let size = Vec2::new(ui.available_width(), TIME_HEIGHT);
+    let layout = Layout::right_to_left(Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.set_min_size(size);
+        if let Some((count, time)) = line {
+            ui.label(time).on_hover_text(t!("moco-record-time-hint"));
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(dim(count)).truncate());
+            });
+        }
+    });
+    ui.add_space(8.0);
 }
 
 #[cfg(test)]
