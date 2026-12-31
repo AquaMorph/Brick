@@ -66,8 +66,8 @@ use leaving::Leaving;
 /// has ended.
 const SOUND_REDRAW: Duration = Duration::from_millis(50);
 
-/// How often a hidden window is drawn while a linked pad controls it, and
-/// for how long after a key of the pad (CL4).
+/// How often a hidden window is drawn while it has work to do or a linked
+/// pad controls it, and for how long after a key of the pad (MC6, AT45, CL4).
 const HIDDEN_REDRAW: Duration = Duration::from_millis(33);
 const HIDDEN_AFTER_KEY: Duration = Duration::from_secs(10);
 
@@ -196,8 +196,10 @@ pub struct BrickApp {
     rig: Rig,
     /// The controller pad linked to the program (CL1).
     pad: Pad,
-    /// When the hidden window last asked to run for the pad (CL4).
+    /// When the hidden window last asked to be drawn (MC6, AT45, CL4).
     ran_hidden: Option<Instant>,
+    /// Whether the program ran since the window was last drawn.
+    undrawn: bool,
     /// Where the status bar keeps room for the emergency stop (MC16).
     estop_place: Option<egui::Rect>,
     /// What each frame being written replaces, in the order they are
@@ -332,6 +334,7 @@ impl BrickApp {
             rig,
             pad,
             ran_hidden: None,
+            undrawn: false,
             estop_place: None,
             frame_replaces: Default::default(),
             held_capture: None,
@@ -454,13 +457,26 @@ impl LaunchProject {
 }
 
 impl eframe::App for BrickApp {
-    /// A hidden window is not drawn, and the program only runs as it is, so
-    /// one a linked pad controls asks to be drawn anyway (CL4).
+    /// A hidden window is not drawn, and most of the program only runs as it
+    /// is, so one with work to do, or that a linked pad controls, asks to be
+    /// drawn anyway (MC6, AT45, CL4). Wayland does not say that a window is
+    /// hidden, and never draws it, so there the work goes on without.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.ask_before_closing(ctx);
         let hidden = ctx.input(|i| i.viewport().visible() == Some(false));
+        let undrawn = std::mem::replace(&mut self.undrawn, true);
+        let works = self.works_unseen();
+        if !hidden {
+            if works {
+                if undrawn {
+                    self.run_unseen(ctx);
+                }
+                ctx.request_repaint_after(HIDDEN_REDRAW);
+            }
+            return;
+        }
         let now = Instant::now();
-        if !hidden || !self.pad_drives_hidden(now) {
+        if !works && !self.pad_drives_hidden(now) {
             return;
         }
         // Asking draws at once, so it is not asked for faster than live view
@@ -477,6 +493,7 @@ impl eframe::App for BrickApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.undrawn = false;
         self.pad.keys_read();
         let ctx = ui.ctx().clone();
         theme::apply(&ctx, self.settings.theme());
@@ -764,42 +781,7 @@ impl eframe::App for BrickApp {
             _ => None,
         };
         self.media.follow(cue.filter(|_| self.project.is_some()));
-        // The lights follow the Lighting tab's playhead, and the Animation
-        // tab's capture point, and a capture waits for them (LT8, LT11).
-        self.drive_lights();
-        // The MOCO rig follows the Animation tab's capture point, and a
-        // capture waits for it (MC8).
-        // Controllers are looked for while the project has motors or the
-        // MOCO tab shows, on every USB serial port but the DMX
-        // devices' (MC9).
-        let looking = self.tab == Tab::Moco
-            || self.project.as_ref().is_some_and(|project| {
-                project
-                    .axes()
-                    .iter()
-                    .any(|axis| axis.kind == brick_project::AxisKind::Motor)
-            });
-        let devices = self.project.as_ref().map_or(&[][..], Project::dmx_devices);
-        // Tests and the program's own screenshots never open the ports of
-        // the computer they run on: what is plugged in there may move, and
-        // opening a port can start its board again.
-        if !cfg!(any(test, feature = "screenshots")) {
-            self.rig.scan(looking, |port| {
-                devices
-                    .iter()
-                    .any(|d| d.connection.is_on(&port.path, port.serial.as_deref()))
-            });
-        }
-        self.rig.follow(&self.cameras);
-        self.drop_stopped_capture();
-        self.drive_moco();
-        self.release_capture();
-        let errors = self.lights.errors().into_iter().chain(self.rig.errors());
-        for error in errors.chain(self.sound_effects.poll()) {
-            if !self.errors.contains(&error) {
-                self.errors.push(error);
-            }
-        }
+        self.drive_set();
         // Drawn again to close the output of a sound once it has ended.
         if self.sound_effects.playing() {
             ctx.request_repaint_after(SOUND_REDRAW);
@@ -1134,6 +1116,120 @@ impl BrickApp {
             }
         }
         self.app_settings = Some(dialog);
+    }
+
+    /// Sets the lights and the MOCO rig as the tab shown asks, and takes a
+    /// capture waiting for them.
+    fn drive_set(&mut self) {
+        // The lights follow the Lighting tab's playhead, and the Animation
+        // tab's capture point, and a capture waits for them (LT8, LT11).
+        self.drive_lights();
+        // The MOCO rig follows the Animation tab's capture point, and a
+        // capture waits for it (MC8).
+        // Controllers are looked for while the project has motors or the
+        // MOCO tab shows, on every USB serial port but the DMX
+        // devices' (MC9).
+        let looking = self.tab == Tab::Moco
+            || self.project.as_ref().is_some_and(|project| {
+                project
+                    .axes()
+                    .iter()
+                    .any(|axis| axis.kind == brick_project::AxisKind::Motor)
+            });
+        let devices = self.project.as_ref().map_or(&[][..], Project::dmx_devices);
+        // Tests and the program's own screenshots never open the ports of
+        // the computer they run on: what is plugged in there may move, and
+        // opening a port can start its board again.
+        if !cfg!(any(test, feature = "screenshots")) {
+            self.rig.scan(looking, |port| {
+                devices
+                    .iter()
+                    .any(|d| d.connection.is_on(&port.path, port.serial.as_deref()))
+            });
+        }
+        self.rig.follow(&self.cameras);
+        self.drop_stopped_capture();
+        self.drive_moco();
+        self.release_capture();
+        let errors = self.lights.errors().into_iter().chain(self.rig.errors());
+        for error in errors.chain(self.sound_effects.poll()) {
+            if !self.errors.contains(&error) {
+                self.errors.push(error);
+            }
+        }
+    }
+
+    /// Whether something the user started has to go on while the window is
+    /// not in view: a preview of a move (MC6), or a capture, the delay before
+    /// it, and the rest of its series (AT45).
+    fn works_unseen(&self) -> bool {
+        self.moco.previewing()
+            || self.held_capture.is_some()
+            || self.pending.capture.is_some()
+            || self.animation.capturing()
+            || self.cinematography.counting_down()
+    }
+
+    /// Goes on with [that](Self::works_unseen) without drawing anything, as
+    /// Wayland does not let a window it does not show be drawn.
+    fn run_unseen(&mut self, ctx: &egui::Context) {
+        // A copy waits for the captures, and is told of those that fail as
+        // the window is drawn.
+        if self.copy.is_some() {
+            return;
+        }
+        let events = self.cameras.poll();
+        self.camera_events(events);
+        match self.tab {
+            // Twice, so the rig leaves for the next frame at once: it can be
+            // a quarter of a second before the program runs again.
+            Tab::Moco => {
+                // Drawing live view takes its frames in otherwise.
+                self.cameras.new_live_frame();
+                for _ in 0..2 {
+                    self.moco
+                        .record_next(&mut self.cameras, &mut self.rig, &mut self.errors);
+                }
+            }
+            Tab::Animation => self.capture_next(ctx),
+            Tab::Cinematography if self.cinematography.countdown_done(ctx) => {
+                self.cinematography_action(cinematography::Action::TestShot);
+            }
+            _ => {}
+        }
+        self.drive_set();
+        self.log_errors();
+    }
+
+    /// Goes on with the Animation tab's captures.
+    fn capture_next(&mut self, ctx: &egui::Context) {
+        let Some(project) = &self.project else {
+            return;
+        };
+        let Some(take) = project.active() else {
+            return;
+        };
+        let mut actions = Vec::new();
+        self.animation.set_capture_ready(self.capture_ready());
+        self.animation.capture_next(
+            ctx,
+            project,
+            take,
+            &self.cameras,
+            &mut self.errors,
+            &mut actions,
+        );
+        for action in actions {
+            self.animation_action(action);
+        }
+    }
+
+    /// Whether the next frame of a series can be taken: it waits for the
+    /// last (AT45).
+    fn capture_ready(&self) -> bool {
+        self.held_capture.is_none()
+            && self.pending.capture.is_none()
+            && !self.cameras.is_capturing()
     }
 
     /// Whether the window has to run while it is hidden: for a key of the
@@ -1721,6 +1817,7 @@ impl BrickApp {
     }
 
     fn tab_contents(&mut self, ui: &mut egui::Ui) {
+        let capture_ready = self.capture_ready();
         let Some(project) = &mut self.project else {
             return;
         };
@@ -1862,12 +1959,7 @@ impl BrickApp {
                     ui.ctx().request_repaint_after(Duration::from_millis(50));
                 }
                 self.animation.set_rig(rig);
-                // The next frame of a series waits for the last (AT45).
-                self.animation.set_capture_ready(
-                    self.held_capture.is_none()
-                        && self.pending.capture.is_none()
-                        && !self.cameras.is_capturing(),
-                );
+                self.animation.set_capture_ready(capture_ready);
                 self.animation.ui(
                     ui,
                     project,

@@ -286,6 +286,59 @@ fn a_preview_waits_for_the_rig_at_every_frame() {
     t.ok();
 }
 
+/// MC6: a preview goes on while the window is not drawn, and a system that
+/// says the window is hidden is asked to draw it, only until it is taken.
+#[test]
+fn a_preview_goes_on_out_of_view() {
+    let (mut t, _) = connected();
+    pull(&mut t, 0.1);
+    t.tab(Tab::Moco);
+    assert!(!t.step_unseen(true), "nothing to do");
+    t.click("Record Current Move");
+    assert!(t.app.moco.previewing());
+    assert!(t.step_unseen(true));
+    t.until_unseen("preview taken", |a| !a.moco.previewing());
+    assert_eq!(t.app.moco.preview_progress(), Some((3, 3)));
+    assert_eq!(t.app.moco.previewed(3), 3);
+    assert!(!t.step_unseen(true), "nothing left to do");
+    t.ok();
+}
+
+/// MC8, AT45: a series of captures goes on while the window is not drawn,
+/// each frame once the rig is in position for it.
+#[test]
+fn a_series_goes_on_out_of_view() {
+    let (mut t, lens) = connected();
+    pull(&mut t, 0.1);
+    t.step(vec![]);
+    t.file(FileAction::Capture(3));
+    t.step(vec![]);
+    assert!(t.step_unseen(true));
+    let take = t.take;
+    t.until_unseen("the series", |a| {
+        let take = a.project.as_ref().unwrap().take(take).unwrap();
+        // Woken by the writer rather than by work left to do.
+        take.frames().len() == 3 || !a.works_unseen()
+    });
+    t.until("the last frame written", |a| taken(a).len() == 3);
+    assert_eq!(*lens.captured.lock().unwrap(), ["0%", "50%", "100%"]);
+    t.ok();
+}
+
+/// F26: a capture counting down is taken while the window is not drawn.
+#[test]
+fn a_delayed_capture_is_taken_out_of_view() {
+    let (mut t, lens) = connected();
+    t.app.settings.change(|p| p.capture_delay = 1).unwrap();
+    t.step(vec![]);
+    t.press(Key::Enter);
+    assert!(t.app.animation.counting_down());
+    t.until_unseen("the capture", |a| !a.works_unseen());
+    assert_eq!(lens.captured.lock().unwrap().len(), 1);
+    t.until("the frame written", |a| taken(a).len() == 1);
+    t.ok();
+}
+
 /// MC8: while a capture waits for the rig, the capture button says how
 /// long it has left.
 #[test]

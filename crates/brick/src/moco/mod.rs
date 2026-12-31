@@ -534,6 +534,33 @@ impl MocoTab {
         self.preview.taking()
     }
 
+    /// Goes on with a preview being taken: its next frame is kept once the
+    /// rig is in position there (MC6). It draws nothing, so a preview also
+    /// goes on while the window is not drawn.
+    pub fn record_next(&mut self, cameras: &mut Cameras, rig: &mut Rig, errors: &mut Vec<String>) {
+        // Stopping the rig stops the preview moving it.
+        if rig.stopped() {
+            self.preview.stop();
+        }
+        // A preview the rig cannot keep up with stops, saying why (MC9).
+        if self.preview.taking()
+            && let Some(why) = rig.blocked()
+        {
+            self.preview.stop();
+            errors.push(why);
+        }
+        let Some(at) = self.preview.at() else {
+            return;
+        };
+        let taking = self.preview.step(rig, cameras);
+        self.timeline.playhead = self.preview.at().unwrap_or(at);
+        self.timeline.reveal = true;
+        if !taking && let Some(range) = self.recorded() {
+            // Taken: it plays at the frame rate, as it will look.
+            self.timeline.play_from(range.start, range.end);
+        }
+    }
+
     /// Whether the timeline is playing.
     #[cfg(test)]
     pub fn playing(&self) -> bool {
@@ -925,28 +952,10 @@ impl MocoTab {
             rig.move_to(cameras, &axes, &moco, self.playhead_frame());
             self.follow.settle();
         }
-        // Stopping the rig stops the preview moving it.
-        if rig.stopped() {
-            self.preview.stop();
-        }
-        // A preview the rig cannot keep up with stops, saying why (MC9).
-        if self.preview.taking()
-            && let Some(why) = rig.blocked()
-        {
-            self.preview.stop();
-            errors.push(why);
-        }
-        if let Some(at) = self.preview.at() {
-            let taking = self.preview.step(rig, cameras);
-            self.timeline.playhead = self.preview.at().unwrap_or(at);
-            self.timeline.reveal = true;
-            if taking {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(16));
-            } else if let Some(range) = self.recorded() {
-                // Taken: it plays at the frame rate, as it will look.
-                self.timeline.play_from(range.start, range.end);
-            }
+        self.record_next(cameras, rig, errors);
+        if self.previewing() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
         }
         // What was said of the rig is of the frame the playhead was on.
         if self.timeline.playhead != playhead_then {

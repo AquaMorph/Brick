@@ -125,6 +125,7 @@ Moving the playhead leaves the rig in place, so send it there when you want to l
 - The bar under the ruler shows which frames have an up-to-date preview: a tall gray band where they do, and a thin red line where the move changed since or nothing was recorded yet. Undoing a change brings its previews back.
 - The time beside **Record** is about how long recording takes, from the motors’ speeds and the axes’ settle times. Hover over a choice in the menu to see its time.
 - If the keys put a motor past its soft limits, those frames are marked before you run the move: a red band on the motor’s lane, starting at the limit, and a tall red band on the bar under the ruler. Brick won’t record frames that include them, and hovering over **Record** says which motor and which frames. Move the keys or change the motor’s limits, or record other frames with **Custom range**.
+- You can switch to another program or workspace while a preview records. The rig keeps moving, and Brick’s **E-Stop** is out of sight until you come back to its window.
 - Keys stay locked while a preview records. Every keyed motor must be connected.
 - **Stop Preview** ends the run and keeps the previews collected so far.
 

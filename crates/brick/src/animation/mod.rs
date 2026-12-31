@@ -639,13 +639,7 @@ impl AnimationTab {
         }
         let frame_width = &mut remembered.frame_width;
         let collapsed = &mut remembered.timeline_collapsed;
-        self.clamp(project, take);
-        self.editor.check_replace(project, take);
-        if self.countdown.is_some_and(|c| c.done(&ctx)) {
-            self.countdown = None;
-            self.take_capture(project, take, cameras, errors, actions);
-        }
-        self.continue_series(project, take, cameras, errors, actions);
+        self.capture_next(&ctx, project, take, cameras, errors, actions);
         let fps = project.frame_rate().fps();
         self.follow_limit(project, take, cameras);
         self.follow_end(fps, cameras.live_frame().is_some());

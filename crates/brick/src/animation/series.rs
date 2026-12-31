@@ -208,6 +208,33 @@ impl AnimationTab {
         self.countdown.is_some()
     }
 
+    /// Whether frames are being captured one after another, or the delay
+    /// before a capture is running (F26, AT45).
+    pub fn capturing(&self) -> bool {
+        self.series.is_some() || self.countdown.is_some()
+    }
+
+    /// Goes on with what is being captured: the frame whose delay has run
+    /// out, and the next of a series (F26, AT45). It draws nothing, so
+    /// captures also go on while the window is not drawn.
+    pub fn capture_next(
+        &mut self,
+        ctx: &egui::Context,
+        project: &Project,
+        take: TakeId,
+        cameras: &Cameras,
+        errors: &mut Vec<String>,
+        actions: &mut Vec<Action>,
+    ) {
+        self.clamp(project, take);
+        self.editor.check_replace(project, take);
+        if self.countdown.is_some_and(|c| c.done(ctx)) {
+            self.countdown = None;
+            self.take_capture(project, take, cameras, errors, actions);
+        }
+        self.continue_series(project, take, cameras, errors, actions);
+    }
+
     /// Stops a series of captures, for example when one of them fails
     /// (AT45).
     pub fn stop_series(&mut self) {
