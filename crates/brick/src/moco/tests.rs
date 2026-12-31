@@ -798,6 +798,7 @@ fn drive_a_controller(controller: brick_moco::Controller, simulated: bool) {
         &mut errors,
     );
     assert!(errors.is_empty(), "{errors:?}");
+    d.until("the rig elsewhere", |d| d.tab.astray.shown());
     d.press(&t!("moco-move-rig"));
     d.until("the rig in position", |d| d.rig.settled());
     assert_eq!(d.at(2), Some(600));
@@ -1369,6 +1370,55 @@ fn the_rig_follows_a_key_as_it_is_dragged() {
     d.pass(vec![button(false)]);
     d.until("the next change", at(260, 40));
     assert!(d.rig.errors().is_empty());
+}
+
+/// MC23: the tab says when the rig is not where the playhead is, and stops
+/// saying so once it is sent there.
+#[test]
+fn a_rig_elsewhere_than_the_playhead_is_said() {
+    let Some(controller) = brick_moco::simulator::controller() else {
+        return;
+    };
+    let (_dir, mut project, shot) = bare_project();
+    let mut moco = ShotMoco::default();
+    for number in [1, 2] {
+        let axis = Axis {
+            motor: Some(Motor::new("sim", number)),
+            settle: 0.0,
+            ..Axis::new(AxisKind::Motor, format!("Motor {number}"))
+        };
+        let axis = project.add_axis(axis).unwrap();
+        moco.set_key(axis, key(1, 0.0));
+        // The second stays where it is.
+        moco.set_key(axis, key(11, if number == 1 { 100.0 } else { 0.0 }));
+    }
+    project.set_moco(shot, moco).unwrap();
+    let mut d = Driver::new(project, Rig::with_controller(controller));
+    d.until("the controller", |d| d.controller().connected());
+    let setup = d.rig.controllers_mut().all_mut().next().unwrap();
+    setup.setup(vec!["config name=sim".into(), QUICK.into()]);
+    d.until("the name", |d| d.rig.controller("sim").is_ok());
+    d.until("the first frame", |d| d.tab.astray.there());
+    assert_eq!(d.tab.astray.names(), None);
+
+    // Moving the playhead leaves the rig behind.
+    d.tab.timeline.playhead = 10;
+    d.until("the rig elsewhere", |d| d.tab.astray.shown());
+    assert_eq!(d.tab.astray.names().as_deref(), Some("Motor 1"));
+    assert_eq!(d.at(1), Some(0));
+
+    d.press(&t!("moco-move-rig"));
+    d.until("the rig there", |d| d.tab.astray.there());
+    assert_eq!(d.at(1), Some(100));
+    assert!(!d.tab.astray.shown());
+
+    // Not said while it plays, when the rig is not to follow.
+    d.tab.timeline.playhead = 0;
+    d.until("the rig elsewhere", |d| d.tab.astray.shown());
+    assert_eq!(d.tab.astray.at(), Some(11));
+    d.tab.timeline.play_from(0, 11);
+    d.pass(Vec::new());
+    assert!(!d.tab.astray.shown());
 }
 
 /// MC18: a position typed is gone to once it is typed, not at each digit.

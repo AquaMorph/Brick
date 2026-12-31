@@ -99,9 +99,9 @@ Click **Rig follows** to turn it off and edit without moving anything. Brick rem
 
 ## Moving the rig and previewing a move
 
-Moving the playhead leaves the rig in place, so send it there when you want to look.
+Moving the playhead leaves the rig in place, so send it there when you want to look. When the rig isn’t where the keys put it at the playhead, the bar above the lanes says which frame it’s at, with a red **Move Rig Here** button beside it. The line under live view names the axes that are off.
 
-- **Move Rig Here**, or {{< kbd "R" >}}, sends every axis to its position at the playhead. Wait for the panel to confirm it has settled.
+- **Move Rig Here** in that bar, or {{< kbd "R" >}}, sends every axis to its position at the playhead. Wait for the panel to confirm it has settled.
 - **Record**, beside the zoom at the right of the toolbar, previews the move. Brick moves the rig to each frame, waits for it to settle, and saves a live view picture. It then plays the move at the project frame rate. Scrub to inspect individual frames. This moves all keyed axes together and requires live view.
 - The arrow beside **Record** picks which frames it records. Picking one doesn’t move the rig.
   - **Current move**: from one key to the next around the playhead, including both ends.

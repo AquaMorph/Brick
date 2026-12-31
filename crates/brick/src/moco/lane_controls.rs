@@ -12,7 +12,7 @@ use super::jog::{Asked, Moved, Ready};
 use super::*;
 use brick_camera::Setting;
 use brick_moco::protocol::Motion;
-use brick_moco::{SetupState, choice_focus, focus_choice, focus_choices, focus_step};
+use brick_moco::{SetupState, choice_focus, focus_choices, focus_step};
 
 /// The buttons moving an axis a step, and where it is between them.
 const STEP: Vec2 = Vec2::new(34.0, 24.0);
@@ -291,17 +291,8 @@ impl MocoTab {
         } else {
             (reach::keyable(axis, movers.rig, now) != now).then(|| t!("moco-set-keyframe-outside"))
         };
-        // Where the keys put it, as the camera or the controller has it.
-        let keyed = moco.value(axis.id, frame).is_some_and(|value| {
-            let value = axis.clamp(value);
-            match axis.kind {
-                AxisKind::Motor => value as i64 == now as i64,
-                AxisKind::Focus => focus_choices(movers.cameras)
-                    .and_then(|choices| focus_choice(choices, value))
-                    .is_none_or(|at| movers.cameras.settings().get(Setting::Focus) == Some(at)),
-            }
-        });
-        let lit = !keyed && !moco.keys(axis.id).is_empty() && self.timeline.playing.is_none();
+        let in_place = astray::in_place(axis, moco, frame, now, movers.cameras);
+        let lit = in_place == Some(false) && self.timeline.playing.is_none();
         let (label, hint) = (
             format!("{} · {}", axis.name, t!("moco-lane-key")),
             match axis.kind {
