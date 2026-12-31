@@ -76,7 +76,19 @@ impl AnimationTab {
         index: usize,
         errors: &mut Vec<String>,
     ) {
-        self.edit(|editor| editor.remove(project, take, index, errors));
+        let mut removed = false;
+        self.edit(|editor| {
+            let change = editor.remove(project, take, index, errors);
+            removed = matches!(change, Change::Frames(_));
+            change
+        });
+        self.frame_removed |= removed;
+    }
+
+    /// Whether the user removed a frame since last asked, for the app to
+    /// play its sound effect (C17).
+    pub fn take_frame_removed(&mut self) -> bool {
+        std::mem::take(&mut self.frame_removed)
     }
 
     /// Holds the frame at `index` one frame longer (AT10).
@@ -210,12 +222,17 @@ mod tests {
         tab.remove(&mut project, take, 1, &mut errors);
         assert!(tab.series.is_none());
         assert_eq!(tab.view, View::Live);
+        assert!(tab.take_frame_removed());
+        // Nothing is heard when there is no frame to remove.
+        tab.remove(&mut project, take, 99, &mut errors);
+        assert!(!tab.take_frame_removed());
 
         tab.series = series;
         tab.undo(&mut project, take, &mut errors);
         assert!(tab.series.is_none());
         assert_eq!(tab.view, View::Frame(1));
         assert!(tab.follow);
+        assert!(!tab.take_frame_removed());
 
         // A frame moved is shown where it landed, and one held at its hold.
         tab.move_frame(&mut project, take, 1, 4, &mut errors);
