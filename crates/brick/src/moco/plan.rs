@@ -16,7 +16,7 @@ const MARK: f32 = 4.0;
 /// How many pieces of a move are named, before the rest are left out.
 const NAMED: usize = 3;
 
-/// The space between Record and how long it takes.
+/// The space between the menus of Record and how long it takes.
 const TIME_GAP: f32 = 10.0;
 
 impl MocoTab {
@@ -81,10 +81,8 @@ impl MocoTab {
     /// The timeline positions `frames` are, in a shot of `end` frames.
     fn positions(&self, frames: &Frames, end: usize) -> Vec<usize> {
         match frames {
-            Frames::From(range) => range.clone().collect(),
-            Frames::Stale(_) => (0..end)
-                .filter(|&index| !self.preview.current(index))
-                .collect(),
+            Frames::From(range, pace) => pace.of(range.clone()),
+            Frames::Stale(_, pace) => self.preview.due(end, pace.step()),
         }
     }
 
@@ -113,7 +111,7 @@ impl MocoTab {
     }
 }
 
-/// How long recording takes, at the left of Record in its layout from right
+/// How long recording takes, at the left of Record's menus in its layout from right
 /// to left, where there is room for it.
 pub(super) fn recording_time(ui: &mut egui::Ui, time: &str) {
     let text = ui.painter().layout_no_wrap(

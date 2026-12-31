@@ -127,6 +127,10 @@ impl MocoTab {
         } else {
             self.preview.texture(&ctx, playhead).cloned()
         };
+        // A draft shows an earlier frame on those it passed over.
+        let source = (self.preview.source(playhead))
+            .filter(|_| !self.preview.current(playhead))
+            .unwrap_or(playhead);
         let shown = previewed.as_ref().or(live.as_ref());
         let aspect = shown.map_or(3.0 / 2.0, eframe::egui::TextureHandle::aspect_ratio);
         // As wide as the picture can be at the height it is given, so none
@@ -143,7 +147,7 @@ impl MocoTab {
         let mut clicked = false;
         ui.horizontal(|ui| {
             ui.label(section_title(&if previewed.is_some() {
-                t!("moco-monitor-preview", frame = playhead + 1)
+                t!("moco-monitor-preview", frame = source + 1)
             } else {
                 t!("live-view")
             }));
@@ -155,7 +159,11 @@ impl MocoTab {
                     .clicked();
                 if let Some(range) = self.recorded() {
                     let (first, last) = (range.start + 1, range.end);
-                    let range = dim(t!("moco-recorded-range", first = first, last = last));
+                    let range = dim(if self.preview.draft(range) {
+                        t!("moco-draft-range", first = first, last = last)
+                    } else {
+                        t!("moco-recorded-range", first = first, last = last)
+                    });
                     ui.add(egui::Label::new(range.size(12.0)).truncate());
                 }
             });

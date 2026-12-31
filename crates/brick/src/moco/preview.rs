@@ -56,6 +56,17 @@ struct Kept {
     current: bool,
 }
 
+/// A frame a draft passed over, which shows the one taken before it until
+/// it is taken itself (MC29).
+struct Held {
+    /// The timeline position of the frame it shows.
+    from: usize,
+    /// Where the keys put the rig on the frame passed over.
+    pose: Pose,
+    /// Whether they still do.
+    current: bool,
+}
+
 /// Frames being taken, or last taken.
 struct Run {
     /// The keys and axes they are taken of.
@@ -67,9 +78,12 @@ struct Run {
     at: usize,
     taken: usize,
     of: usize,
-    /// Whether it takes every frame from one to another, which are then
-    /// what plays, rather than only those out of date.
+    /// Whether it takes the frames from one to another, all or a draft of
+    /// them, which are then what plays, rather than only those out of date.
     whole: bool,
+    /// When it takes those out of date, one in how many it takes, and the
+    /// end of the shot.
+    hold: (usize, usize),
     taking: bool,
     /// The live view frame count once the rig was in position for the next
     /// frame, so the frame kept is one shown after it got there.
@@ -81,6 +95,14 @@ struct Run {
 pub(super) struct Preview {
     /// By timeline position.
     kept: BTreeMap<usize, Kept>,
+    /// Those drafts passed over, by timeline position.
+    held: BTreeMap<usize, Held>,
+    /// For each position of the shot, the first of those in a row around it
+    /// that the keys put the rig in one place on.
+    still: Vec<usize>,
+    /// For each position of the shot, that of the frame kept that shows
+    /// where the rig is there: its own, or another the rig stays put since.
+    pictures: Vec<Option<usize>>,
     run: Option<Run>,
     /// The positions the last recording of a whole move covers so far.
     range: Option<Range<usize>>,
@@ -94,16 +116,57 @@ pub(super) struct Preview {
 }
 
 impl Preview {
-    /// Starts taking every position in `range` of `moco` with `axes`.
-    pub(super) fn record(&mut self, range: Range<usize>, moco: &ShotMoco, axes: &[Axis]) {
-        self.start(range.collect(), true, moco, axes);
+    /// Starts taking `positions`, in order, of `moco` with `axes`. Those
+    /// passed over between them are held (MC29).
+    pub(super) fn record(
+        &mut self,
+        positions: impl IntoIterator<Item = usize>,
+        moco: &ShotMoco,
+        axes: &[Axis],
+    ) {
+        self.start(positions.into_iter().collect(), true, moco, axes);
     }
 
-    /// Starts taking the positions before `end` that are out of date or were
-    /// never taken (MC19).
-    pub(super) fn update(&mut self, end: usize, moco: &ShotMoco, axes: &[Axis]) {
-        let queue = (0..end).filter(|&index| !self.current(index)).collect();
-        self.start(queue, false, moco, axes);
+    /// The positions before `end` to take for what is out of date or was
+    /// never taken (MC19): every one, or for a draft (MC29) one in `step`
+    /// where there is nothing to show, or what is held is held for longer
+    /// than that, and the last.
+    pub(super) fn due(&self, end: usize, step: usize) -> Vec<usize> {
+        let mut due = Vec::new();
+        // The frame just taken, until one kept comes after it.
+        let mut taken: Option<usize> = None;
+        for index in 0..end {
+            if self.current(index) {
+                taken = None;
+                continue;
+            }
+            // The frame just taken shows the rig here too.
+            if taken.is_some_and(|taken| self.same_place(taken, index)) {
+                continue;
+            }
+            let near = |from: Option<usize>| from.is_some_and(|from| index - from < step);
+            let held = near(taken) || near(self.source(index));
+            if !held || (step > 1 && index + 1 == end) {
+                due.push(index);
+                taken = Some(index);
+            }
+        }
+        due
+    }
+
+    /// Whether the rig stays put from timeline position `from` to `to`.
+    fn same_place(&self, from: usize, to: usize) -> bool {
+        let start = |index: usize| self.still.get(index).copied().unwrap_or(index);
+        start(from) == start(to)
+    }
+
+    /// Starts taking the positions before `end` that are due, each held over
+    /// those passed over after it.
+    pub(super) fn update(&mut self, end: usize, step: usize, moco: &ShotMoco, axes: &[Axis]) {
+        self.start(self.due(end, step).into(), false, moco, axes);
+        if let Some(run) = &mut self.run {
+            run.hold = (step, end);
+        }
     }
 
     fn start(&mut self, queue: VecDeque<usize>, whole: bool, moco: &ShotMoco, axes: &[Axis]) {
@@ -120,6 +183,7 @@ impl Preview {
             of: queue.len(),
             queue,
             whole,
+            hold: (1, 0),
             taking: true,
             settled_at: None,
         });
@@ -157,25 +221,71 @@ impl Preview {
         self.kept.contains_key(&index)
     }
 
-    /// Whether the frame taken at timeline position `index` shows where the
-    /// keys put the rig there.
-    pub(super) fn current(&self, index: usize) -> bool {
-        self.kept.get(&index).is_some_and(|kept| kept.current)
+    /// The timeline position of a frame taken that shows where the keys put
+    /// the rig at `index`: its own, or one the rig stays put between.
+    fn picture(&self, index: usize) -> Option<usize> {
+        match self.pictures.get(index) {
+            Some(picture) => *picture,
+            None => (self.kept.get(&index))
+                .filter(|kept| kept.current)
+                .map(|_| index),
+        }
     }
 
-    /// Whether every one of `positions` is up to date.
-    pub(super) fn all_current(&self, mut positions: Range<usize>) -> bool {
-        positions.all(|index| self.current(index))
+    /// Whether a frame taken shows where the keys put the rig at timeline
+    /// position `index`.
+    pub(super) fn current(&self, index: usize) -> bool {
+        self.picture(index).is_some()
+    }
+
+    /// Finds the pictures of every position again.
+    fn find_pictures(&mut self) {
+        let own = |index: &usize| self.kept.get(index).is_some_and(|kept| kept.current);
+        let mut pictures = vec![None; self.still.len()];
+        // The one before, or else the one after, while the rig stays put.
+        for index in 0..pictures.len() {
+            let before = index.checked_sub(1);
+            let before = before.filter(|&before| self.still[before] == self.still[index]);
+            pictures[index] = Some(index)
+                .filter(own)
+                .or_else(|| before.and_then(|before| pictures[before]));
+        }
+        for index in (1..pictures.len()).rev() {
+            if self.still[index - 1] == self.still[index] && pictures[index - 1].is_none() {
+                pictures[index - 1] = pictures[index];
+            }
+        }
+        self.pictures = pictures;
+    }
+
+    /// The timeline position of the frame shown at `index`: its own while
+    /// that is up to date, or else the one a draft holds there (MC29).
+    pub(super) fn source(&self, index: usize) -> Option<usize> {
+        self.picture(index).or_else(|| {
+            let held = self.held.get(&index).filter(|held| held.current)?;
+            self.picture(held.from)
+        })
+    }
+
+    /// Whether every one of `positions` has a frame to show.
+    pub(super) fn all_shown(&self, mut positions: Range<usize>) -> bool {
+        positions.all(|index| self.source(index).is_some())
+    }
+
+    /// Whether a draft holds any of `positions`.
+    pub(super) fn draft(&self, mut positions: Range<usize>) -> bool {
+        positions.any(|index| !self.current(index) && self.source(index).is_some())
     }
 
     /// How many positions before `end` are up to date.
     pub(super) fn count(&self, end: usize) -> usize {
-        self.kept.range(..end).filter(|(_, k)| k.current).count()
+        (0..end).filter(|&index| self.current(index)).count()
     }
 
-    /// Compares the frames kept with the keys and axes as they are now. A
-    /// change during a recording stops it, as it is of the keys before.
-    pub(super) fn compare(&mut self, moco: &ShotMoco, axes: &[Axis]) {
+    /// Compares the frames kept with the keys and axes as they are now, in a
+    /// shot of `end` frames. A change during a recording stops it, as it is
+    /// of the keys before.
+    pub(super) fn compare(&mut self, moco: &ShotMoco, axes: &[Axis], end: usize) {
         // In any order, as moving a lane moves nothing else.
         let same = |of: &ShotMoco, with: &[Axis]| {
             of == moco && with.len() == axes.len() && axes.iter().all(|axis| with.contains(axis))
@@ -186,21 +296,42 @@ impl Preview {
         {
             self.stop();
         }
-        if self.seen.as_ref().is_some_and(|(m, a)| same(m, a)) {
+        if self.still.len() == end && self.seen.as_ref().is_some_and(|(m, a)| same(m, a)) {
             return;
         }
         for (&index, kept) in &mut self.kept {
             kept.current = kept.pose == Pose::at(index, moco, axes);
         }
+        for (&index, held) in &mut self.held {
+            held.current = held.pose == Pose::at(index, moco, axes);
+        }
+        self.still.clear();
+        let mut before = None;
+        for index in 0..end {
+            let pose = Some(Pose::at(index, moco, axes));
+            let start = match self.still.last() {
+                Some(&start) if pose == before => start,
+                _ => index,
+            };
+            self.still.push(start);
+            before = pose;
+        }
+        self.find_pictures();
         self.seen = Some((moco.clone(), axes.to_vec()));
+    }
+
+    /// Where the rig was, or would have been, on every frame remembered.
+    fn poses_mut(&mut self) -> impl Iterator<Item = &mut Pose> {
+        let kept = self.kept.values_mut().map(|kept| &mut kept.pose);
+        kept.chain(self.held.values_mut().map(|held| &mut held.pose))
     }
 
     /// Measures where the rig was from a zero set since, `by` steps from the
     /// one before, by controller and motor, as the same key is then another
     /// place (MC15).
     pub(super) fn rezero(&mut self, by: &BTreeMap<String, BTreeMap<u8, i64>>) {
-        for kept in self.kept.values_mut() {
-            for ((controller, motor), at) in &mut kept.pose.motors {
+        for pose in self.poses_mut() {
+            for ((controller, motor), at) in &mut pose.motors {
                 if let Some(by) = by.get(controller).and_then(|motors| motors.get(motor)) {
                     *at += by;
                 }
@@ -211,9 +342,9 @@ impl Preview {
 
     /// Follows a controller to its new name (MC11).
     pub(super) fn rename(&mut self, from: &str, to: &str) {
-        for kept in self.kept.values_mut() {
-            let motors = std::mem::take(&mut kept.pose.motors);
-            kept.pose.motors = motors
+        for pose in self.poses_mut() {
+            let motors = std::mem::take(&mut pose.motors);
+            pose.motors = motors
                 .into_iter()
                 .map(|((name, motor), at)| {
                     let name = if name == from { to.to_owned() } else { name };
@@ -224,20 +355,27 @@ impl Preview {
         self.seen = None;
     }
 
-    /// The frames to play: those of the last move recorded, or else the up
-    /// to date ones in a row that the playhead is on, or the nearest before
-    /// it, or the first. `None` while frames are taken, or with none.
+    /// The frames to play: those of the last move recorded, or else those in
+    /// a row with a frame to show that the playhead is on, or the nearest
+    /// before it, or the first. `None` while frames are taken, or with none.
     pub(super) fn recorded(&self, playhead: usize) -> Option<Range<usize>> {
         if self.taking() {
             return None;
         }
         if let Some(range) = &self.range
-            && self.all_current(range.clone())
+            && self.all_shown(range.clone())
         {
             return Some(range.clone());
         }
         let mut found: Option<Range<usize>> = None;
-        for (&index, _) in self.kept.iter().filter(|(_, kept)| kept.current) {
+        let end = [Some(self.pictures.len())]
+            .into_iter()
+            .chain([self.kept.last_key_value().map(|(&index, _)| index + 1)])
+            .chain([self.held.last_key_value().map(|(&index, _)| index + 1)])
+            .flatten()
+            .max()
+            .unwrap_or(0);
+        for index in (0..end).filter(|&index| self.source(index).is_some()) {
             match &mut found {
                 Some(range) if range.end == index => range.end += 1,
                 Some(_) if index > playhead => break,
@@ -279,7 +417,7 @@ impl Preview {
     /// Keeps `picture` for the position being taken, and goes on to the
     /// next.
     fn keep(&mut self, picture: Frame) {
-        let Some(run) = &mut self.run else {
+        let Some(mut run) = self.run.take() else {
             return;
         };
         let at = run.at;
@@ -292,30 +430,57 @@ impl Preview {
                 current: true,
             },
         );
+        self.find_pictures();
         if self.shown == Some(at) {
             self.shown = None;
         }
         if run.whole {
-            let from = self.range.as_ref().map_or(at, |range| range.start);
-            self.range = Some(from..at + 1);
+            let done = self.range.take().unwrap_or(at..at);
+            for index in done.end..at {
+                let held = Held {
+                    from: done.end - 1,
+                    pose: Pose::at(index, &run.moco, &run.axes),
+                    current: true,
+                };
+                self.held.insert(index, held);
+            }
+            self.range = Some(done.start..at + 1);
         }
         run.taken += 1;
         run.settled_at = None;
         run.queue.pop_front();
+        // It is held up to the next frame there is, or to be taken.
+        let (step, end) = run.hold;
+        let next = run.queue.front().copied().unwrap_or(end);
+        for index in at + 1..(at + step).min(next).min(end) {
+            match self.picture(index) {
+                Some(picture) if picture == at => continue,
+                Some(_) => break,
+                None => {}
+            }
+            let held = Held {
+                from: at,
+                pose: Pose::at(index, &run.moco, &run.axes),
+                current: true,
+            };
+            self.held.insert(index, held);
+        }
         match run.queue.front() {
             Some(&next) => run.at = next,
             None => run.taking = false,
         }
+        self.run = Some(run);
     }
 
-    /// The frame kept at timeline position `index`, as a texture, if one
-    /// was taken there and is up to date.
+    /// The frame shown at timeline position `index` (MC29), as a texture, if
+    /// there is one up to date.
     pub(super) fn texture(
         &mut self,
         ctx: &egui::Context,
         index: usize,
     ) -> Option<&egui::TextureHandle> {
-        let kept = self.kept.get(&index).filter(|kept| kept.current)?;
+        let index = self.source(index)?;
+        let kept = self.kept.get(&index)?;
         if self.shown != Some(index) {
             let size = [kept.picture.width as usize, kept.picture.height as usize];
             let image = egui::ColorImage::from_rgba_unmultiplied(size, &kept.picture.rgba);
@@ -413,7 +578,7 @@ mod tests {
         let axes = [motor(1, 1)];
         let before = keyed(&MOVE);
         let mut preview = Preview::default();
-        preview.compare(&before, &axes);
+        preview.compare(&before, &axes, 9);
         assert_eq!(stale(&preview, 9).len(), 9, "none are taken yet");
         preview.record(0..9, &before, &axes);
         take(&mut preview);
@@ -421,21 +586,21 @@ mod tests {
         assert_eq!(preview.recorded(8), Some(0..9));
 
         let after = keyed(&[(1, 0.0), (5, 400.0), (9, 80.0)]);
-        preview.compare(&after, &axes);
+        preview.compare(&after, &axes, 9);
         assert_eq!(stale(&preview, 9), [5, 6, 7, 8]);
         assert!(preview.has(5));
         assert_eq!(preview.recorded(8), Some(0..5));
-        preview.compare(&before, &axes);
+        preview.compare(&before, &axes, 9);
         assert_eq!(preview.count(9), 9);
 
-        preview.compare(&after, &axes);
-        preview.update(9, &after, &axes);
+        preview.compare(&after, &axes, 9);
+        preview.update(9, 1, &after, &axes);
         assert_eq!((preview.at(), preview.progress()), (Some(5), Some((0, 4))));
         take(&mut preview);
         assert_eq!(preview.count(9), 9);
         assert_eq!(preview.recorded(8), Some(0..9));
         // With nothing out of date, there is nothing to take.
-        preview.update(9, &after, &axes);
+        preview.update(9, 1, &after, &axes);
         assert!(!preview.taking());
     }
 
@@ -451,14 +616,14 @@ mod tests {
         let mut renamed = [motor(2, 2), motor(1, 1)];
         renamed[1].name = "Slide".into();
         renamed[1].settle = 3.0;
-        preview.compare(&moco, &renamed);
+        preview.compare(&moco, &renamed, 9);
         assert_eq!(preview.count(9), 9);
-        preview.compare(&moco, &[motor(1, 3)]);
+        preview.compare(&moco, &[motor(1, 3)], 9);
         assert_eq!(preview.count(9), 0);
         let fade = Fade::Linear;
         let (frame, value) = (1, 5.0);
         moco.set_key(2, MocoKey { frame, value, fade });
-        preview.compare(&moco, &axes);
+        preview.compare(&moco, &axes, 9);
         assert_eq!(preview.count(9), 0);
     }
 
@@ -473,17 +638,167 @@ mod tests {
         take(&mut preview);
         let by = |steps| BTreeMap::from([("rig".to_owned(), BTreeMap::from([(1, steps)]))]);
         preview.rezero(&by(-100));
-        preview.compare(&moco, &axes);
+        preview.compare(&moco, &axes, 9);
         assert_eq!(preview.count(9), 0);
         preview.rezero(&by(100));
-        preview.compare(&moco, &axes);
+        preview.compare(&moco, &axes, 9);
         assert_eq!(preview.count(9), 9);
 
         let mut named = motor(1, 1);
         named.motor = Some(Motor::new("crane", 1));
         preview.rename("rig", "crane");
-        preview.compare(&moco, &[named]);
+        preview.compare(&moco, &[named], 9);
         assert_eq!(preview.count(9), 9);
+    }
+
+    /// MC29: a draft holds each frame it takes over those it passes over,
+    /// which count as out of date until they are taken too.
+    #[test]
+    fn a_draft_holds_its_frames_until_the_rest_are_taken() {
+        let axes = [motor(1, 1)];
+        let moco = keyed(&MOVE);
+        let mut preview = Preview::default();
+        preview.compare(&moco, &axes, 9);
+        preview.record([0, 4, 8], &moco, &axes);
+        take(&mut preview);
+        assert_eq!(preview.count(9), 3);
+        assert_eq!(preview.recorded(0), Some(0..9));
+        assert!(preview.draft(0..9));
+        let sources = |preview: &Preview| -> Vec<Option<usize>> {
+            (0..9).map(|index| preview.source(index)).collect()
+        };
+        let from = [0, 0, 0, 0, 4, 4, 4, 4, 8].map(Some);
+        assert_eq!(sources(&preview), from);
+
+        // A change takes away only what is held where it moves the rig.
+        preview.compare(&keyed(&[(1, 0.0), (5, 400.0), (9, 80.0)]), &axes, 9);
+        assert_eq!(preview.recorded(8), Some(0..5));
+        preview.compare(&moco, &axes, 9);
+        assert_eq!(sources(&preview), from);
+
+        // The rest are what is out of date, and stopping keeps the draft.
+        preview.update(9, 1, &moco, &axes);
+        assert_eq!((preview.at(), preview.progress()), (Some(1), Some((0, 6))));
+        preview.keep(Frame {
+            width: 1,
+            height: 1,
+            rgba: vec![0; 4],
+        });
+        preview.stop();
+        assert_eq!(preview.source(1), Some(1));
+        assert_eq!(preview.source(2), Some(0));
+        assert_eq!(preview.recorded(0), Some(0..9));
+        preview.update(9, 1, &moco, &axes);
+        take(&mut preview);
+        assert_eq!(preview.count(9), 9);
+        assert!(!preview.draft(0..9));
+        // A draft of frames up to date leaves those it passes over so.
+        preview.record([0, 4, 8], &moco, &axes);
+        take(&mut preview);
+        assert_eq!(preview.count(9), 9);
+        assert!(!preview.draft(0..9));
+    }
+
+    /// MC29: a draft of what is out of date takes only some of it, nothing
+    /// when a draft as fine is there, and more when it is to be finer.
+    #[test]
+    fn what_is_out_of_date_is_drafted_too() {
+        let axes = [motor(1, 1)];
+        let moco = keyed(&MOVE);
+        let mut preview = Preview::default();
+        preview.compare(&moco, &axes, 9);
+        assert_eq!(preview.due(9, 1), (0..9).collect::<Vec<_>>());
+        assert_eq!(preview.due(9, 4), [0, 4, 8]);
+        preview.update(9, 4, &moco, &axes);
+        take(&mut preview);
+        assert_eq!(preview.recorded(0), Some(0..9));
+        assert_eq!(preview.count(9), 3);
+        assert!(preview.due(9, 4).is_empty());
+        assert_eq!(preview.due(9, 2), [2, 6]);
+        assert_eq!(preview.due(9, 1), [1, 2, 3, 5, 6, 7]);
+
+        // A change is drafted where it moves the rig.
+        let after = keyed(&[(1, 0.0), (5, 400.0), (9, 80.0)]);
+        preview.compare(&after, &axes, 9);
+        assert_eq!(preview.due(9, 4), [5, 8]);
+        preview.update(9, 4, &after, &axes);
+        take(&mut preview);
+        let sources: Vec<_> = (4..9).map(|index| preview.source(index)).collect();
+        assert_eq!(sources, [4, 5, 5, 5, 8].map(Some));
+        assert_eq!(preview.recorded(0), Some(0..9));
+
+        // Also where it moves only frames that were passed over.
+        let between = keyed(&[(1, 0.0), (3, 0.0), (5, 400.0), (9, 80.0)]);
+        preview.compare(&between, &axes, 9);
+        assert_eq!(preview.due(9, 4), [3], "it stays put before that");
+        preview.update(9, 4, &between, &axes);
+        take(&mut preview);
+        assert_eq!(preview.source(2), Some(0));
+        assert_eq!(preview.source(3), Some(3));
+        assert_eq!(preview.source(4), Some(4));
+        assert!(preview.due(9, 4).is_empty());
+    }
+
+    /// MC19: one frame taken where the rig stays put is of every frame it
+    /// does on, before and after, and only one of them is taken.
+    #[test]
+    fn frames_the_rig_stays_put_on_share_one() {
+        let axes = [motor(1, 1)];
+        // At 0 on the first three frames, and at 200 from the fifth.
+        let moco = keyed(&[(1, 0.0), (3, 0.0), (5, 200.0)]);
+        let mut preview = Preview::default();
+        preview.compare(&moco, &axes, 9);
+        assert_eq!(preview.due(9, 1), [0, 3, 4]);
+        preview.record([2, 6], &moco, &axes);
+        take(&mut preview);
+        assert_eq!(stale(&preview, 9), [3]);
+        assert_eq!(preview.count(9), 8);
+        assert_eq!(preview.source(0), Some(2));
+        assert_eq!(preview.source(8), Some(6));
+        assert_eq!(preview.source(3), Some(2), "held by the draft");
+        assert!(preview.draft(0..9));
+        assert!(!preview.draft(4..9));
+        preview.update(9, 1, &moco, &axes);
+        assert_eq!(preview.progress(), Some((0, 1)));
+        take(&mut preview);
+        assert_eq!(preview.count(9), 9);
+        assert_eq!(preview.recorded(0), Some(0..9));
+
+        // A longer shot stays where the last key puts it.
+        preview.compare(&moco, &axes, 20);
+        assert_eq!(preview.count(20), 20);
+        // Moving a key the rig stayed put to parts them.
+        preview.compare(&keyed(&[(1, 0.0), (3, 50.0), (5, 200.0)]), &axes, 9);
+        assert_eq!(stale(&preview, 9), [0, 1, 2, 3]);
+
+        // A draft holds the last of them until the next it takes.
+        let mut preview = Preview::default();
+        preview.compare(&moco, &axes, 9);
+        assert_eq!(preview.due(9, 4), [0, 4]);
+        preview.update(9, 4, &moco, &axes);
+        take(&mut preview);
+        assert_eq!(stale(&preview, 9), [3]);
+        assert_eq!(preview.source(3), Some(0));
+        assert!(preview.due(9, 4).is_empty());
+    }
+
+    /// MC29: a draft stopped early ends at the last frame it took.
+    #[test]
+    fn a_draft_stopped_early_plays_as_far_as_it_got() {
+        let axes = [motor(1, 1)];
+        let moco = keyed(&MOVE);
+        let mut preview = Preview::default();
+        preview.record([2, 6, 8], &moco, &axes);
+        for _ in 0..2 {
+            preview.keep(Frame {
+                width: 1,
+                height: 1,
+                rgba: vec![0; 4],
+            });
+        }
+        preview.stop();
+        assert_eq!(preview.recorded(4), Some(2..7));
+        assert_eq!(preview.source(7), None);
     }
 
     /// MC6: a recording stopped early plays only what it took.
@@ -502,7 +817,7 @@ mod tests {
         preview.keep(picture());
         assert_eq!(preview.recorded(4), None, "still taking");
         // Keys changed elsewhere end it.
-        preview.compare(&keyed(&[(1, 0.0), (5, 400.0)]), &axes);
+        preview.compare(&keyed(&[(1, 0.0), (5, 400.0)]), &axes, 9);
         assert!(!preview.taking());
         assert_eq!(preview.recorded(4), Some(2..4));
     }

@@ -573,6 +573,12 @@ impl MocoTab {
         self.preview.progress()
     }
 
+    /// Whether Record is set to record a draft.
+    #[cfg(test)]
+    pub fn drafting(&self) -> bool {
+        self.recording.pace() != recording::Pace::Every
+    }
+
     /// How many of the shot's first `frames` have an up to date preview.
     #[cfg(test)]
     pub fn previewed(&self, frames: usize) -> usize {
@@ -752,14 +758,6 @@ impl MocoTab {
             self.follow_frame(&moco);
         }
         self.settle_picked(&moco);
-        // Frames previewed of other keys are out of date, and a loop of
-        // them ends (MC6, MC19).
-        self.preview.compare(&moco, &axes);
-        if let Some((from, _)) = self.looping()
-            && !(self.preview).all_current(from..from + self.timeline.play_frames)
-        {
-            self.timeline.playing = None;
-        }
         let span = Span {
             keys: moco.last_frame() as usize,
             take: project
@@ -770,6 +768,14 @@ impl MocoTab {
                 .shot(id)
                 .map_or(0, |shot| shot.xsheet().length() as usize),
         };
+        // Frames previewed of other keys are out of date, and a loop of
+        // them ends (MC6, MC19).
+        self.preview.compare(&moco, &axes, span.end());
+        if let Some((from, _)) = self.looping()
+            && !(self.preview).all_shown(from..from + self.timeline.play_frames)
+        {
+            self.timeline.playing = None;
+        }
         for (command, by) in nudge::steps(commands, Command::MocoEarlier, Command::MocoLater) {
             if by != 0 {
                 self.move_keys(by, &moco, &mut changes);

@@ -182,6 +182,8 @@ pub enum Icon {
     /// Two rows of tiles, for the stops, whites, and gels of a light's key
     /// (LT7).
     Tiles,
+    /// A lightning bolt, for a quick draft of a preview (MC29).
+    Bolt,
 }
 
 impl Icon {
@@ -556,6 +558,20 @@ impl Icon {
                         Rect::from_center_size(p(x, 0.0), Vec2::new(step * 0.55, *height) * side);
                     painter.rect_filled(bar, side * 0.03, color);
                 }
+            }
+            Icon::Bolt => {
+                // Not convex, but a polygon is filled from its first point,
+                // clockwise, and every other point is in sight of this one.
+                let points = [
+                    (0.0375, -0.0875),
+                    (0.3125, -0.0875),
+                    (-0.1125, 0.45),
+                    (-0.0375, 0.0625),
+                    (-0.3125, 0.0625),
+                    (0.1125, -0.45),
+                ];
+                let points = points.iter().map(|&(x, y)| p(x, y)).collect();
+                painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
             }
             Icon::Film => {
                 let outline = Stroke::new(stroke.width * 0.8, color);

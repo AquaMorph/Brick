@@ -64,6 +64,7 @@ const ICONS: &[(&str, Icon)] = &[
     ("keyframe", Icon::Keyframe),
     ("previous-key", Icon::PreviousKey),
     ("next-key", Icon::NextKey),
+    ("bolt", Icon::Bolt),
     ("tiles", Icon::Tiles),
 ];
 

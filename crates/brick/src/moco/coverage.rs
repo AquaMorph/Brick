@@ -8,9 +8,11 @@ use super::*;
 /// Height of the bar's row, between the ruler and the lanes.
 pub(super) const COVERAGE_HEIGHT: f32 = 24.0;
 
-/// How tall the bar is where the preview is up to date, and where it is
-/// not, so the two differ by more than their color.
+/// How tall the bar is where the preview is up to date, where a draft holds
+/// an earlier frame, and where there is none to show, so they differ by more
+/// than their color.
 const CURRENT: f32 = 8.0;
+const HELD: f32 = 4.0;
 const STALE: f32 = 2.0;
 
 /// What the bar says of a frame.
@@ -19,6 +21,8 @@ enum State {
     /// A motor would go past its limits there, preview or not.
     Past,
     Current,
+    /// A draft shows the frame before it there (MC29).
+    Held,
     Stale,
 }
 
@@ -28,6 +32,8 @@ impl MocoTab {
             State::Past
         } else if self.preview.current(index) {
             State::Current
+        } else if self.preview.source(index).is_some() {
+            State::Held
         } else {
             State::Stale
         }
@@ -64,6 +70,7 @@ impl MocoTab {
             let (height, fill) = match state {
                 State::Past => (CURRENT, theme::brick_hover()),
                 State::Current => (CURRENT, theme::text_dim()),
+                State::Held => (HELD, theme::text_dim()),
                 State::Stale => (STALE, theme::brick_hover()),
             };
             let piece = Rect::from_x_y_ranges(x(from)..=x(to), bottom - height..=bottom);
@@ -86,6 +93,8 @@ impl MocoTab {
                 t!("moco-coverage-past", frame = frame, names = names)
             } else if self.preview.current(index) {
                 t!("moco-coverage-current", frame = frame)
+            } else if let Some(from) = self.preview.source(index) {
+                t!("moco-coverage-held", frame = frame, from = from + 1)
             } else if self.preview.has(index) {
                 t!("moco-coverage-stale", frame = frame)
             } else {

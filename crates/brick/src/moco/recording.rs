@@ -13,6 +13,8 @@ use crate::file_menu::{check_mark, menu_style};
 /// The size of the menu's rows, and of the custom range's fields in its own.
 const MENU_WIDTH: f32 = 264.0;
 const ROW_HEIGHT: f32 = 30.0;
+/// The width of the draft's menu.
+const DRAFT_WIDTH: f32 = 160.0;
 const FIELD: Vec2 = Vec2::new(46.0, 22.0);
 
 /// Which frames Record records.
@@ -52,19 +54,74 @@ impl Mode {
     }
 }
 
+/// How many of the frames picked are taken: all, or a draft of them, which
+/// is sooner done (MC29).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Pace {
+    Every,
+    #[default]
+    Second,
+    Third,
+    Fourth,
+}
+
+impl Pace {
+    /// Those a draft is offered at.
+    const DRAFTS: [Self; 3] = [Self::Second, Self::Third, Self::Fourth];
+
+    /// What the toggle says while it is picked.
+    fn label(self) -> String {
+        t!("moco-draft", nth = self.step())
+    }
+
+    /// What the toggle's menu calls it.
+    fn name(self) -> String {
+        t!("moco-draft-every", nth = self.step())
+    }
+
+    pub(super) fn step(self) -> usize {
+        match self {
+            Self::Every => 1,
+            Self::Second => 2,
+            Self::Third => 3,
+            Self::Fourth => 4,
+        }
+    }
+
+    /// The timeline positions of `range` it takes: one in so many from the
+    /// first, and always the last, so a draft ends where the move does.
+    pub(super) fn of(self, range: Range<usize>) -> Vec<usize> {
+        let last = range.end.saturating_sub(1);
+        range
+            .clone()
+            .filter(|&index| (index - range.start).is_multiple_of(self.step()) || index == last)
+            .collect()
+    }
+}
+
 /// What Record is set to record.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Recording {
     pub(super) mode: Mode,
+    /// Whether it records a draft, and of how many of the frames, which is
+    /// kept while it does not.
+    draft: bool,
+    every: Pace,
     /// The first and last frames of the custom range, once there is one.
     range: Option<(u32, u32)>,
 }
 
 impl Recording {
+    pub(super) fn pace(&self) -> Pace {
+        if self.draft { self.every } else { Pace::Every }
+    }
+
     /// The same for another shot, whose frames are its own.
     pub(super) fn fresh(&self) -> Self {
         Self {
             mode: self.mode,
+            draft: self.draft,
+            every: self.every,
             range: None,
         }
     }
@@ -73,9 +130,10 @@ impl Recording {
 /// The frames a mode records, by timeline position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Frames {
-    From(Range<usize>),
-    /// How many are out of date.
-    Stale(usize),
+    /// From one to another, all or a draft of them.
+    From(Range<usize>, Pace),
+    /// How many are taken of those out of date, all or a draft of them.
+    Stale(usize, Pace),
 }
 
 impl MocoTab {
@@ -104,17 +162,19 @@ impl MocoTab {
         moco: &ShotMoco,
         end: usize,
     ) -> Result<Frames, String> {
-        let between = |first: u32, last: u32| Frames::From(first as usize - 1..last as usize);
+        let pace = self.recording.pace();
+        let between = |first: u32, last: u32| Frames::From(first as usize - 1..last as usize, pace);
         match mode {
             Mode::Move => self
                 .shown_move(moco, axis.id)
                 .map(|[from, to]| between(from.frame, to.frame))
                 .ok_or_else(|| t!("moco-record-no-move", name = axis.name.as_str())),
-            Mode::Stale => match end - self.preview.count(end) {
+            Mode::Stale => match self.preview.due(end, pace.step()).len() {
+                0 if self.preview.count(end) < end => Err(t!("moco-draft-current")),
                 0 => Err(t!("moco-record-current")),
-                stale => Ok(Frames::Stale(stale)),
+                stale => Ok(Frames::Stale(stale, pace)),
             },
-            Mode::Whole => Ok(Frames::From(0..end)),
+            Mode::Whole => Ok(Frames::From(0..end, pace)),
             Mode::Range => {
                 let (first, last) = self.custom_range(axis, moco, end);
                 Ok(between(first, last))
@@ -123,7 +183,8 @@ impl MocoTab {
     }
 
     /// Record, left of the toolbar's zoom, whose layout runs from right to
-    /// left, with the arrow that picks what it records, or Stop Preview
+    /// left, with the arrow that picks what it records and the draft's
+    /// toggle, or Stop Preview
     /// while it does (MC6).
     pub(super) fn record_controls(
         &mut self,
@@ -174,10 +235,19 @@ impl MocoTab {
                 }
             };
             let hint = match &frames {
-                Ok(Frames::From(range)) => {
+                Ok(Frames::From(range, Pace::Every)) => {
                     t!("moco-record-hint", start = range.start + 1, end = range.end)
                 }
-                Ok(Frames::Stale(count)) => t!("moco-record-stale-hint", count = *count),
+                Ok(Frames::From(range, pace)) => t!(
+                    "moco-draft-hint",
+                    count = pace.of(range.clone()).len(),
+                    start = range.start + 1,
+                    end = range.end
+                ),
+                Ok(Frames::Stale(count, Pace::Every)) => {
+                    t!("moco-record-stale-hint", count = *count)
+                }
+                Ok(Frames::Stale(count, _)) => t!("moco-draft-stale-hint", count = *count),
                 Err(refused) => refused.clone(),
             };
             let record = ui
@@ -187,6 +257,8 @@ impl MocoTab {
                 )
                 .on_hover_text(&hint)
                 .on_disabled_hover_text(&hint);
+            ui.add_space(8.0);
+            self.draft_controls(ui);
             if let Some(time) = time {
                 recording_time(ui, &time);
             }
@@ -202,8 +274,12 @@ impl MocoTab {
                 self.timeline.playing = None;
                 self.retry_rig = true;
                 match frames {
-                    Frames::From(range) => self.preview.record(range, moco, axes),
-                    Frames::Stale(_) => self.preview.update(end, moco, axes),
+                    Frames::From(range, pace) => {
+                        self.preview.record(pace.of(range), moco, axes);
+                    }
+                    Frames::Stale(_, pace) => {
+                        self.preview.update(end, pace.step(), moco, axes);
+                    }
                 }
             }
             // The menu lines up with the button and its arrow as one, and
@@ -237,9 +313,9 @@ impl MocoTab {
             let detail = match &frames {
                 // In fields over the row.
                 _ if mode == Mode::Range => String::new(),
-                Ok(Frames::From(range)) if range.is_empty() => String::new(),
-                Ok(Frames::From(range)) => format!("{}–{}", range.start + 1, range.end),
-                Ok(Frames::Stale(count)) => t!("moco-record-stale-count", count = *count),
+                Ok(Frames::From(range, _)) if range.is_empty() => String::new(),
+                Ok(Frames::From(range, _)) => format!("{}–{}", range.start + 1, range.end),
+                Ok(Frames::Stale(count, _)) => t!("moco-record-stale-count", count = *count),
                 Err(_) => t!("moco-record-none"),
             };
             let label = mode.label();
@@ -274,6 +350,55 @@ impl MocoTab {
                 self.range_fields(ui, row, axis, moco, end);
             }
         }
+    }
+
+    /// Whether Record takes a draft (MC29): a toggle that says how many of
+    /// the frames that is, with an arrow opening the menu that picks it, in
+    /// a layout from right to left.
+    fn draft_controls(&mut self, ui: &mut egui::Ui) {
+        let on = self.recording.draft;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let pick = ToolButton::icon(Icon::Collapse, t!("moco-draft-pick"))
+                .min_width(PICK_WIDTH)
+                .toggle(on);
+            let pick = ui.add(pick).on_hover_text(t!("moco-draft-pick"));
+            let toggle = ToolButton::icon_text(Icon::Bolt, self.recording.every.label())
+                .room_for(Pace::DRAFTS.map(Pace::label))
+                .toggle(on);
+            let toggle = ui.add(toggle).on_hover_text(t!("moco-draft-toggle-hint"));
+            if toggle.clicked() {
+                self.recording.draft = !self.recording.draft;
+            }
+            egui::Popup::menu(&pick)
+                .style(menu_style)
+                .anchor(toggle.rect.union(pick.rect))
+                .align(egui::RectAlign::BOTTOM_END)
+                .align_alternatives(&[egui::RectAlign::TOP_END])
+                .show(|ui| {
+                    ui.set_width(DRAFT_WIDTH);
+                    for every in Pace::DRAFTS {
+                        let picked = self.recording.every == every;
+                        let label = every.name();
+                        let item = egui::Button::new((check_mark(picked), label.as_str()))
+                            .min_size(Vec2::new(DRAFT_WIDTH, ROW_HEIGHT));
+                        let item = ui.add(item);
+                        item.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::RadioButton,
+                                true,
+                                picked,
+                                &label,
+                            )
+                        });
+                        if item.clicked() {
+                            // Picking one is asking for a draft.
+                            self.recording.every = every;
+                            self.recording.draft = true;
+                        }
+                    }
+                });
+        });
     }
 
     /// The first and last frames of the custom range, at the right of its
@@ -316,5 +441,22 @@ impl MocoTab {
                 self.recording.mode = Mode::Range;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// MC29: a draft starts and ends where the move does.
+    #[test]
+    fn a_draft_takes_both_ends() {
+        assert_eq!(Pace::Every.of(2..6), [2, 3, 4, 5]);
+        assert_eq!(Pace::Second.of(2..7), [2, 4, 6]);
+        assert_eq!(Pace::Second.of(2..6), [2, 4, 5]);
+        assert_eq!(Pace::Third.of(0..9), [0, 3, 6, 8]);
+        assert_eq!(Pace::Fourth.of(0..10), [0, 4, 8, 9]);
+        assert_eq!(Pace::Fourth.of(3..4), [3]);
+        assert!(Pace::Fourth.of(0..0).is_empty());
     }
 }
