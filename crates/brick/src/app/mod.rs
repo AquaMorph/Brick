@@ -1970,6 +1970,9 @@ impl BrickApp {
                     &mut actions,
                     &mut remembered,
                 );
+                if self.animation.take_frame_removed() {
+                    self.sound_effects.play(Effect::FrameRemoved);
+                }
                 self.save_animation(remembered);
                 for action in actions {
                     self.animation_action(action);

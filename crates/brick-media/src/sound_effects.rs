@@ -1,5 +1,5 @@
-//! Sound effects heard when a capture starts and when it is done (C17), each
-//! turned off or swapped for a sound of the user's choosing in Settings
+//! Sound effects heard when a capture starts, when it is done, and when a
+//! frame is removed (C17), each turned off or swapped for a sound of the user's choosing in Settings
 //! (F35). Brick's own sounds are built into the program, so they are
 //! installed with it on every platform.
 
@@ -21,6 +21,9 @@ pub const MAX_VOLUME: u8 = 100;
 /// percent, quiet enough to sit under the shot's audio and the room (F35).
 pub const DEFAULT_VOLUME: u8 = 30;
 
+/// How many sound effects there are.
+const COUNT: usize = 3;
+
 /// A moment a sound effect is heard at (C17).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
@@ -28,10 +31,16 @@ pub enum Effect {
     CaptureStart,
     /// The camera delivered the frame or test shot.
     CaptureDone,
+    /// The user removed a frame.
+    FrameRemoved,
 }
 
 impl Effect {
-    pub const ALL: [Effect; 2] = [Effect::CaptureStart, Effect::CaptureDone];
+    pub const ALL: [Effect; COUNT] = [
+        Effect::CaptureStart,
+        Effect::CaptureDone,
+        Effect::FrameRemoved,
+    ];
 
     fn index(self) -> usize {
         self as usize
@@ -42,6 +51,7 @@ impl Effect {
         match self {
             Effect::CaptureStart => include_bytes!("../sounds/capture-start.wav"),
             Effect::CaptureDone => include_bytes!("../sounds/capture-done.wav"),
+            Effect::FrameRemoved => include_bytes!("../sounds/frame-removed.wav"),
         }
     }
 
@@ -49,6 +59,7 @@ impl Effect {
         match self {
             Effect::CaptureStart => t!("sound-capture-start"),
             Effect::CaptureDone => t!("sound-capture-done"),
+            Effect::FrameRemoved => t!("sound-frame-removed"),
         }
     }
 
@@ -56,6 +67,7 @@ impl Effect {
         match self {
             Effect::CaptureStart => t!("sound-capture-start-detail"),
             Effect::CaptureDone => t!("sound-capture-done-detail"),
+            Effect::FrameRemoved => t!("sound-frame-removed-detail"),
         }
     }
 }
@@ -92,6 +104,7 @@ pub struct SoundSettings {
     pub volume: u8,
     pub capture_start: EffectSettings,
     pub capture_done: EffectSettings,
+    pub frame_removed: EffectSettings,
 }
 
 impl Default for SoundSettings {
@@ -101,6 +114,7 @@ impl Default for SoundSettings {
             volume: DEFAULT_VOLUME,
             capture_start: EffectSettings::default(),
             capture_done: EffectSettings::default(),
+            frame_removed: EffectSettings::default(),
         }
     }
 }
@@ -110,6 +124,7 @@ impl SoundSettings {
         match effect {
             Effect::CaptureStart => &self.capture_start,
             Effect::CaptureDone => &self.capture_done,
+            Effect::FrameRemoved => &self.frame_removed,
         }
     }
 
@@ -117,6 +132,7 @@ impl SoundSettings {
         match effect {
             Effect::CaptureStart => &mut self.capture_start,
             Effect::CaptureDone => &mut self.capture_done,
+            Effect::FrameRemoved => &mut self.frame_removed,
         }
     }
 
@@ -149,14 +165,14 @@ pub struct SoundEffects {
     wake: Waker,
     settings: SoundSettings,
     /// One for each effect, in the order of [`Effect::ALL`].
-    players: [Player; 2],
+    players: [Player; COUNT],
     /// Each effect's sound once read, with the file it was read from.
-    ready: [Option<(Option<PathBuf>, Arc<Sound>)>; 2],
+    ready: [Option<(Option<PathBuf>, Arc<Sound>)>; COUNT],
     reading: Vec<(Effect, Option<PathBuf>)>,
     /// The sound each effect plays once it has been read.
-    waiting: [Option<Option<PathBuf>>; 2],
+    waiting: [Option<Option<PathBuf>>; COUNT],
     /// How loud each effect plays when it starts, 1 being as recorded.
-    gains: [f32; 2],
+    gains: [f32; COUNT],
     /// Picked files that could not be read, which give way to Brick's own
     /// sound until the user picks again (U5).
     failed: Vec<(Effect, PathBuf)>,
@@ -178,11 +194,11 @@ impl SoundEffects {
         Self {
             wake,
             settings: SoundSettings::default(),
-            players: [Player::new(unavailable), Player::new(unavailable)],
-            ready: [None, None],
+            players: Effect::ALL.map(|_| Player::new(unavailable)),
+            ready: [const { None }; COUNT],
             reading: Vec::new(),
-            waiting: [None, None],
-            gains: [1.0; 2],
+            waiting: [const { None }; COUNT],
+            gains: [1.0; COUNT],
             failed: Vec::new(),
             read,
             read_sender,
@@ -406,15 +422,15 @@ mod tests {
         assert!(effects.ready[Effect::CaptureDone.index()].is_none());
 
         effects.play(Effect::CaptureStart);
-        assert_eq!(effects.waiting, [None, None]);
+        assert_eq!(effects.waiting, [const { None }; COUNT]);
         // One turned off is not even read.
         effects.play(Effect::CaptureDone);
-        assert_eq!(effects.waiting, [None, None]);
+        assert_eq!(effects.waiting, [const { None }; COUNT]);
         assert!(effects.reading.is_empty());
         // But it can still be heard in Settings.
         effects.preview(Effect::CaptureDone, None, 1.0);
         assert!(settle(&mut effects).is_empty());
-        assert_eq!(effects.waiting, [None, None]);
+        assert_eq!(effects.waiting, [const { None }; COUNT]);
     }
 
     #[test]
@@ -433,7 +449,7 @@ mod tests {
         // Playing it plays Brick's own, without saying so again.
         effects.play(Effect::CaptureStart);
         assert!(settle(&mut effects).is_empty());
-        assert_eq!(effects.waiting, [None, None]);
+        assert_eq!(effects.waiting, [const { None }; COUNT]);
         let (file, _) = effects.ready[Effect::CaptureStart.index()]
             .as_ref()
             .unwrap();
@@ -479,7 +495,7 @@ mod tests {
     fn the_default_sounds_are_read_ahead_too() {
         let mut effects = silent();
         effects.configure(&SoundSettings::default());
-        assert_eq!(effects.reading.len(), 2);
+        assert_eq!(effects.reading.len(), COUNT);
         assert!(settle(&mut effects).is_empty());
         effects.configure(&SoundSettings::default());
         assert!(effects.reading.is_empty());

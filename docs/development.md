@@ -85,7 +85,7 @@ The program is the `brick` crate in `crates/brick`: the window and every tab, dr
 - `brick-moco`: the serial protocol of Brick MOCO controllers, planning their moves, and moving the rig to where a shot keys it.
 - `brick-pad-link`: the messages between the program and a controller pad with Brick's firmware (CL1), and looking for and talking to one over a cable, 2.4 GHz, and Bluetooth.
 - `brick-reference`: reading reference videos into a picture for each frame, and keeping them in the cache.
-- `brick-media`: the sounds and reference video of the shot open: importing, reading, mixing, and playing them. Also the sound effects of a capture.
+- `brick-media`: the sounds and reference video of the shot open: importing, reading, mixing, and playing them. Also the sound effects of capturing and removing frames.
 - `brick-track`: following a point of the picture from one frame to the next, and drawings through a take and live view.
 - `brick-edit`: removing, holding, moving, and replacing a take's frames, where the next capture goes, and undoing all of it.
 - `brick-export`: writing frames out as an image sequence, and developing RAW files for it.

@@ -246,6 +246,9 @@ pub struct AnimationTab {
     countdown: Option<Countdown>,
     /// Frames being captured one after another (AT45).
     series: Option<Series>,
+    /// Whether a frame was removed since
+    /// [`AnimationTab::take_frame_removed`] last asked (C17).
+    frame_removed: bool,
     /// How many frames a series picked from the Capture menu, or typed,
     /// captures, before it starts (AT45, AT46).
     start_series: Option<u32>,
@@ -310,6 +313,7 @@ impl Default for AnimationTab {
             kept: Default::default(),
             commands: Vec::new(),
             remove_tap: None,
+            frame_removed: false,
             follow: false,
             frame_width_drag: None,
             wave_height_drag: None,

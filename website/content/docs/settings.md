@@ -37,7 +37,7 @@ Open **File → Settings** ({{< kbd "Ctrl+," >}}) or **Brick → Settings** ({{<
 
 ## Sounds
 
-Set **Playback** volume from 0% to 100% across all tabs. For capture sounds, adjust the effects volume, disable effects, or choose separate files for the start and end of each exposure.
+Set **Playback** volume from 0% to 100% across all tabs. For sound effects, adjust the volume, disable them, or choose separate files for the start of a capture, the end of a capture, and removing a frame.
 
 ## Lighting {#lighting}
 

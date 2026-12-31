@@ -38,7 +38,7 @@ brick-lighting = { path = "../brick-lighting" }
 # B20, P11).
 brick-log = { path = "../brick-log" }
 # The sounds and reference video of the shot open (AU1-AU12), and the
-# sound effects of a capture (C17).
+# sound effects of capturing and removing frames (C17).
 brick-media = { path = "../brick-media" }
 brick-moco = { path = "../brick-moco" }
 # Talking to controller pads (CL1-CL5).
