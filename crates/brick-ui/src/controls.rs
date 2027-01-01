@@ -184,6 +184,7 @@ pub enum Icon {
     Tiles,
     /// A lightning bolt, for a quick draft of a preview (MC29).
     Bolt,
+    Power,
 }
 
 impl Icon {
@@ -719,6 +720,17 @@ impl Icon {
                     shackle.push(p(0.18, -0.06));
                 }
                 painter.add(Shape::line(shackle, stroke));
+            }
+            Icon::Power => {
+                // Most of a circle, open at the top for the line.
+                let arc = (0..=24)
+                    .map(|i| {
+                        let angle = PI * (-0.3 + 1.6 * i as f32 / 24.0);
+                        p(angle.cos() * 0.38, angle.sin() * 0.38 + 0.05)
+                    })
+                    .collect();
+                painter.add(Shape::line(arc, stroke));
+                painter.line_segment([p(0.0, -0.44), p(0.0, 0.02)], stroke);
             }
             Icon::Target => {
                 let thin = Stroke::new(stroke.width * 0.8, color);

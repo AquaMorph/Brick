@@ -74,6 +74,7 @@ fn leaves_rig(change: &Change) -> bool {
         Change::PutAll(_)
         | Change::AddAxis(_)
         | Change::SetAxis(_)
+        | Change::Disable { .. }
         | Change::RemoveAxis(_)
         | Change::MoveAxis { .. } => true,
     }
@@ -98,6 +99,10 @@ impl MocoTab {
                     for (axis, _) in keys {
                         rig.keyed(*axis);
                     }
+                }
+                // It no longer keeps the rig from getting there.
+                Change::Disable { disabled: true, .. } if rig.blocked().is_some() => {
+                    rig.forget();
                 }
                 _ => {}
             }
@@ -221,7 +226,7 @@ impl MocoTab {
         if self.follow.keys.as_ref() != Some(&moco) {
             let before = self.follow.keys.replace(moco.clone());
             let elsewhere = |axis: &&Axis| {
-                let value = moco.value(axis.id, frame);
+                let value = axis.sent_to(&moco, frame);
                 value.is_some() && before.as_ref().map(|b| b.value(axis.id, frame)) != Some(value)
             };
             let elsewhere: Vec<u32> = axes.iter().filter(elsewhere).map(|a| a.id).collect();

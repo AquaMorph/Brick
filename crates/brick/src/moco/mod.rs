@@ -252,6 +252,12 @@ enum Change {
     },
     AddAxis(Axis),
     SetAxis(Axis),
+    /// Has an axis left where it is whatever its keys say, or follow them
+    /// again (MC30).
+    Disable {
+        axis: u32,
+        disabled: bool,
+    },
     RemoveAxis(u32),
     /// Moves an axis's lane to be the one at `to` (MC3).
     MoveAxis {
@@ -853,7 +859,7 @@ impl MocoTab {
         }
         self.jog.follow(|id| {
             let axis = axes.iter().find(|axis| axis.id == id);
-            axis.is_some_and(|axis| jog::Ready::of(axis, rig).is_some())
+            axis.is_some_and(|axis| !axis.disabled && jog::Ready::of(axis, rig).is_some())
         });
         if let Some(by) = self.zeros.follow(ui.ctx(), rig) {
             self.preview.rezero(&by);
@@ -1245,6 +1251,14 @@ impl MocoTab {
                 },
                 Change::SetAxis(axis) => {
                     if let Err(e) = project.set_axis(axis) {
+                        errors.push(t!("error-save-axis", error = e.to_string()));
+                    }
+                }
+                Change::Disable { axis, disabled } => {
+                    let Some(axis) = project.axis(axis).cloned() else {
+                        continue;
+                    };
+                    if let Err(e) = project.set_axis(Axis { disabled, ..axis }) {
                         errors.push(t!("error-save-axis", error = e.to_string()));
                     }
                 }
@@ -1697,7 +1711,7 @@ fn edits_keys(command: Command) -> bool {
 /// Whether the rig can be sent anywhere: an axis it can move is keyed.
 fn movable(axes: &[Axis], moco: &ShotMoco, movers: Movers<'_>) -> bool {
     axes.iter()
-        .any(|a| !moco.keys(a.id).is_empty() && movers.rig.reachable(a, movers.cameras))
+        .any(|a| a.follows(moco) && movers.rig.reachable(a, movers.cameras))
 }
 
 /// Why the move cannot be recorded, if it cannot: there is no live view,
@@ -1708,7 +1722,10 @@ fn record_refused(axes: &[Axis], moco: &ShotMoco, movers: Movers<'_>) -> Option<
         return Some(t!("moco-preview-camera"));
     }
     let reachable = |axis: &Axis| movers.rig.reachable(axis, movers.cameras);
-    let keyed = || axes.iter().filter(|a| !moco.keys(a.id).is_empty());
+    let keyed = || axes.iter().filter(|a| a.follows(moco));
+    if keyed().next().is_none() && axes.iter().any(|a| !moco.keys(a.id).is_empty()) {
+        return Some(t!("moco-record-disabled"));
+    }
     if let Some(axis) = keyed().find(|a| a.kind == AxisKind::Motor && !reachable(a)) {
         return Some(t!("moco-record-motor", name = axis.name.as_str()));
     }

@@ -187,13 +187,22 @@ impl MocoTab {
             painter.text(
                 Pos2::new(clip.left().max(lane.left()) + 8.0, lane.top() + 6.0),
                 Align2::LEFT_TOP,
-                t!("moco-lane-empty"),
+                if axis.disabled {
+                    t!("moco-lane-empty-disabled")
+                } else {
+                    t!("moco-lane-empty")
+                },
                 FontId::proportional(11.0),
                 theme::text_dim(),
             );
             return;
         }
 
+        // Drawn faint while they move nothing (MC30).
+        let mut painter = painter;
+        if axis.disabled {
+            painter.multiply_opacity(0.35);
+        }
         let center = |key: &MocoKey| Pos2::new(key_x(key.frame), y(key.value));
         let fill = theme::brick().gamma_multiply(0.18);
         curves::paint_track(

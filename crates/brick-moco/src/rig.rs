@@ -405,7 +405,8 @@ impl Rig {
 
     /// Sends every axis of `axes` that `moco` keys and the camera can move
     /// to its position on `frame`, one based; an axis already there is not
-    /// sent again. Axes without keys are left where they are (MC4).
+    /// sent again. Axes without keys, or disabled, are left where they are
+    /// (MC4, MC30).
     pub fn move_to(&mut self, cameras: &mut Cameras, axes: &[Axis], moco: &ShotMoco, frame: u32) {
         self.frame = Some(frame);
         self.stopped = false;
@@ -416,7 +417,7 @@ impl Rig {
         // Each controller's motors, and how long its slowest settles.
         let mut motors: BTreeMap<String, (BTreeMap<u8, i64>, Duration)> = BTreeMap::new();
         for axis in axes {
-            let Some(value) = moco.value(axis.id, frame) else {
+            let Some(value) = axis.sent_to(moco, frame) else {
                 self.targets.remove(&axis.id);
                 continue;
             };
@@ -497,7 +498,7 @@ impl Rig {
         let mut left_out = Vec::new();
         let mut sent = Vec::new();
         for axis in axes {
-            let Some(value) = moco.value(axis.id, frame) else {
+            let Some(value) = axis.sent_to(moco, frame) else {
                 continue;
             };
             let by_hand = self.by_hand.contains(&axis.id);
@@ -1054,6 +1055,36 @@ mod tests {
         rig.move_to(&mut cameras, &axes, &moco, 1);
         wait(&rig, "the whole rig", Rig::settled);
         assert_eq!(rig.current(&axes[1], &cameras), Some(100.0));
+    }
+
+    /// MC30: a disabled axis is left where it is, however the rig is sent,
+    /// and one whose controller is missing holds nothing up.
+    #[test]
+    fn a_disabled_axis_is_left_where_it_is() {
+        let Some(mut rig) = named() else {
+            return;
+        };
+        let mut cameras = Cameras::new(Arc::new(|| {}), None, Vec::new());
+        let mut axes = [motor(1, 1), motor(2, 2), motor(3, 1)];
+        axes[2].motor = Some(Motor::new("gone", 1));
+        axes[1].disabled = true;
+        axes[2].disabled = true;
+        let mut moco = keyed(1, &[(1, 200.0), (2, 300.0)]);
+        moco.set_key(2, keyed(2, &[(1, 300.0)]).keys(2)[0]);
+        moco.set_key(3, keyed(3, &[(1, 300.0)]).keys(3)[0]);
+        rig.move_to(&mut cameras, &axes, &moco, 1);
+        assert_eq!(rig.blocked(), None);
+        wait(&rig, "the rig to settle", Rig::settled);
+        rig.follow_keys(&mut cameras, &axes, &moco, 2);
+        wait(&rig, "the rig to follow", |r| r.settled() && !r.under_way());
+        assert!(rig.left_out().is_empty());
+        assert_eq!(rig.current(&axes[0], &cameras), Some(300.0));
+        assert_eq!(rig.current(&axes[1], &cameras), Some(0.0));
+
+        axes[1].disabled = false;
+        rig.move_to(&mut cameras, &axes, &moco, 2);
+        wait(&rig, "the axis enabled", Rig::settled);
+        assert_eq!(rig.current(&axes[1], &cameras), Some(300.0));
     }
 
     /// MC9: a controller that was not there holds nothing up once the user

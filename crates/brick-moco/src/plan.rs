@@ -129,7 +129,7 @@ impl Plan {
     ) {
         let driven: Vec<Driven> = axes
             .iter()
-            .filter(|axis| !moco.keys(axis.id).is_empty())
+            .filter(|axis| axis.follows(moco))
             .filter_map(|axis| Driven::of(axis, rig, cameras))
             .collect();
         if self.frames == frames && self.driven == driven && self.moco == *moco {

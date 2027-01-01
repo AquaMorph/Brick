@@ -1651,7 +1651,7 @@ moco-record-current = Every frame's preview is up to date
 moco-record-range-first = First frame to record
 moco-record-range-last = Last frame to record
 moco-preview-camera = Connect a camera for live view to record a preview.
-moco-record-motor = { $name } is keyed but its motor isn't ready. Connect its controller, or remove its keys, to record.
+moco-record-motor = { $name } is keyed but its motor isn't ready. Connect its controller, or disable the axis, to record.
 moco-record-past = { $name } goes past its limits on { $count ->
     [one] frame { $frames }
    *[other] frames { $frames }
@@ -1851,6 +1851,7 @@ moco-setting-name-hint = The motor's name, which a motor added as an axis takes
 moco-setting-other-hint = The controller's setting { $key }
 moco-lane-hint = Click to select the axis and move the playhead. Double-click to add a key. Drag to select keys. Right-click for more.
 moco-lane-empty = No keys in this shot. The axis stays in place. Double-click to add a key
+moco-lane-empty-disabled = No keys in this shot. Double-click to add a key
 moco-header-hint = Click to select the axis. Double-click to select all its keys. Drag up or down to reorder
 moco-key-tooltip = Frame { $frame }: { $value } · { $fade }
     Click to select. Hold Shift or Ctrl to add to the selection. Drag to move the selected keys. Right-click for more.
@@ -1891,6 +1892,13 @@ error-moco-paste = Couldn't paste the keys of { $names }. This project has no ax
 moco-axis-unkeyed = Not keyed
 moco-axis-unreachable = Camera can't control this axis
 moco-motor-unreachable = Controller can't move it
+moco-axis-disable = Disable Axis
+moco-axis-disable-hint = Keep the axis and its keys, but leave it where it is in every shot
+moco-axis-enable = Enable Axis
+moco-axis-enable-hint = Have the axis follow its keys again. Nothing moves until the rig is next sent somewhere.
+moco-axis-disabled = Disabled
+moco-axis-disabled-detail = This axis is disabled, so it stays where it is in every shot. You can still change its keys.
+moco-record-disabled = Every axis with keys is disabled. Enable one to record.
 moco-axis-settle = Settle time
 moco-axis-settle-hint = For previews and captures, wait this long after the camera accepts a focus change or the controller finishes its own settle time.
 moco-setting-small = Small step

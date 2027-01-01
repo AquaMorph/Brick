@@ -25,6 +25,8 @@ For a motor, choose **Add Axis → Motor → Open Controllers** to find and name
 
 Select the axis and click the pencil to rename it or change **settle time**. Allow enough time for the lens to reach each position. **Remove Axis** deletes the axis and its keys across every shot.
 
+To leave an axis out for a while, click the power button in its lane, to the right of its name. On short lanes, it appears when you point at the name. It keeps its keys but stays where it is in every shot, in previews and captures too, so you can carry on with its motor unplugged. Click the button again to have it follow its keys. Nothing moves until the rig is next sent somewhere.
+
 ## Posing the rig
 
 Set up a move by eye: move the motors while watching live view, then key where they are.
@@ -127,7 +129,7 @@ Moving the playhead leaves the rig in place, so send it there when you want to l
 - The line above **Record** says how many frames it takes and about how long that is, from the motors’ speeds and the axes’ settle times. While it records, the line shows the time left. Hover over a choice in the menu to see its time before you pick it.
 - If the keys put a motor past its soft limits, those frames are marked before you run the move: a red band on the motor’s lane, starting at the limit, and a tall red band on the bar under the ruler. Brick won’t record frames that include them, and hovering over **Record** says which motor and which frames. Move the keys or change the motor’s limits, or record other frames with **Custom range**.
 - You can switch to another program or workspace while a preview records. The rig keeps moving, and Brick’s **E-Stop** is out of sight until you come back to its window.
-- Keys stay locked while a preview records. Every keyed motor must be connected.
+- Keys stay locked while a preview records. Every keyed motor must be connected, unless its axis is disabled.
 - **Stop Preview** fills up as frames are recorded. Click it to end the run and keep the previews collected so far.
 
 ## Emergency stop

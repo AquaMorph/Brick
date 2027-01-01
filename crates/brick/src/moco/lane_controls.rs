@@ -34,6 +34,9 @@ const TWO_ROWS: f32 = 2.0 * STEP.y + ROW_GAP + 2.0;
 const LEFT: f32 = 12.0;
 const RIGHT: f32 = 6.0;
 
+/// The button disabling an axis, beside the others, with its gap.
+const DISABLE_WIDTH: f32 = POINT.x + GAP;
+
 /// The most space above a header's controls, however tall its lane is.
 const TOP: f32 = 10.0;
 
@@ -247,14 +250,28 @@ impl MocoTab {
         } else {
             (line(2.0, 0.0), Some(line(2.0, 1.0)))
         };
+        // One row has room for the button or for the name, so there it shows
+        // only under the pointer, or to enable the axis again.
+        let header = below.map_or(row, |below| row.union(below));
+        let switch =
+            below.is_some() || axis.disabled || ui.rect_contains_pointer(header.intersect(clip));
         let reachable = movers.rig.reachable(axis, movers.cameras);
-        let movable = reachable
+        let movable = !axis.disabled
+            && reachable
             && match axis.kind {
                 AxisKind::Motor => Ready::of(axis, movers.rig).is_some(),
                 AxisKind::Focus => movers.rig.current(axis, movers.cameras).is_some(),
             };
         if !movable {
-            self.out_of_reach(ui, (row, below), clip, axis, moco, movers.rig);
+            self.out_of_reach(
+                ui,
+                (row, below),
+                clip,
+                axis,
+                moco,
+                movers,
+                switch.then_some(changes),
+            );
             return;
         }
         let width = match (below, axis.kind) {
@@ -262,6 +279,7 @@ impl MocoTab {
             (Some(_), AxisKind::Motor) => POINTS_WIDTH,
             (Some(_), AxisKind::Focus) => POINT.x,
         };
+        let width = width + if switch { DISABLE_WIDTH } else { 0.0 };
         name(ui, row, clip, &axis.name, theme::text(), width);
         let mut steps = below.map(|below| {
             let id = ("moco_lane_steps", axis.id);
@@ -270,6 +288,9 @@ impl MocoTab {
         let steps = steps.as_mut();
         let id = ("moco_lane_controls", axis.id);
         let ui = &mut controls_ui(ui, id, row, clip, width);
+        if switch {
+            self.disable_button(ui, axis, changes);
+        }
         let shown = match (axis.kind, Ready::of(axis, movers.rig)) {
             (AxisKind::Motor, Some(ready)) => {
                 self.motor_controls(ui, steps, axis, &ready, movers);
@@ -313,23 +334,62 @@ impl MocoTab {
         }
     }
 
-    /// The name of an axis the rig cannot move, where it is keyed at the
-    /// playhead, and that it cannot be moved. In one row there is only room
-    /// for the last of these beside the name.
+    /// The button that disables an axis, or enables it again, neither of
+    /// which moves the rig. Not while a preview is recorded, which is of the
+    /// axes as they were when it started (MC30).
+    fn disable_button(&self, ui: &mut egui::Ui, axis: &Axis, changes: &mut Vec<Change>) {
+        let (action, hint) = if axis.disabled {
+            (t!("moco-axis-enable"), t!("moco-axis-enable-hint"))
+        } else {
+            (t!("moco-axis-disable"), t!("moco-axis-disable-hint"))
+        };
+        let name = format!("{} · {action}", axis.name);
+        let clicked = ui
+            .add_enabled_ui(!self.previewing(), |ui| {
+                icon_button(ui, Icon::Power, &name, !axis.disabled, false)
+            })
+            .inner
+            .on_hover_text(format!("{name}\n{hint}"))
+            .on_disabled_hover_text(t!("moco-recording"))
+            .clicked();
+        if clicked {
+            changes.push(Change::Disable {
+                axis: axis.id,
+                disabled: !axis.disabled,
+            });
+        }
+    }
+
+    /// The name of an axis disabled or that the rig cannot move, where it is
+    /// keyed at the playhead, and that it cannot be moved. In one row there is
+    /// only room for the last of these beside the name. With `changes`, the
+    /// button that disables it is at the right.
+    #[allow(clippy::too_many_arguments)]
     fn out_of_reach(
         &self,
-        ui: &egui::Ui,
+        ui: &mut egui::Ui,
         (row, below): (Rect, Option<Rect>),
         clip: Rect,
         axis: &Axis,
         moco: &ShotMoco,
-        rig: &Rig,
+        movers: Movers<'_>,
+        changes: Option<&mut Vec<Change>>,
     ) {
+        // The position lines up with the button, or with the end of the row.
+        let mut end = LEFT;
+        if let Some(changes) = changes {
+            end = RIGHT + POINT.x + GROUP_GAP;
+            let id = ("moco_lane_controls", axis.id);
+            let ui = &mut controls_ui(ui, id, row, clip, POINT.x);
+            self.disable_button(ui, axis, changes);
+        }
+        let rig = movers.rig;
         let at = match moco.value(axis.id, self.playhead_frame()) {
             Some(value) => format_value(axis, value, MotorUnit::for_axis(axis, rig).as_ref()),
             None => t!("moco-axis-unkeyed"),
         };
         let why = match axis.kind {
+            _ if axis.disabled => t!("moco-axis-disabled"),
             AxisKind::Focus => t!("moco-axis-unreachable"),
             AxisKind::Motor => t!("moco-motor-unreachable"),
         };
@@ -339,15 +399,16 @@ impl MocoTab {
         if let Some(below) = below {
             let left = below.left_center() + Vec2::new(LEFT, 0.0);
             painter.text(left, Align2::LEFT_CENTER, why, font.clone(), dim);
-            let right = row.right_center() - Vec2::new(LEFT, 0.0);
+            let right = row.right_center() - Vec2::new(end, 0.0);
             let at = painter.text(right, Align2::RIGHT_CENTER, at, font, dim);
-            taken = at.width() + LEFT - RIGHT;
+            taken = at.width() + end - RIGHT;
         } else {
-            let right = row.right_center() - Vec2::new(LEFT, 0.0);
+            let right = row.right_center() - Vec2::new(end, 0.0);
             let why = painter.text(right, Align2::RIGHT_CENTER, why, font, dim);
-            taken = why.width() + LEFT - RIGHT;
+            taken = why.width() + end - RIGHT;
         }
-        name(ui, row, clip, &axis.name, theme::text(), taken);
+        let color = if axis.disabled { dim } else { theme::text() };
+        name(ui, row, clip, &axis.name, color, taken);
     }
 
     /// Moving a motor by hand, by `steps` if there is room for them, and its

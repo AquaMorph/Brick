@@ -1248,6 +1248,51 @@ fn a_move_with_a_motor_offline_is_not_recorded() {
     t.step(vec![]);
     t.step(vec![]);
     assert!(t.button("Record Current Move").disabled);
+    // Disabled, it holds the others up no longer, and keeps its key (MC30).
+    t.click("Pan · Disable Axis");
+    t.step(vec![]);
+    assert!(!t.button("Record Current Move").disabled);
+    let moco = t.project().shot(shot).unwrap().moco();
+    assert_eq!(moco.keys(motor).len(), 1);
+    t.ok();
+}
+
+/// MC30: an axis disabled from its lane stays where it is when the rig is
+/// sent, its keys change, and a frame is captured, until it is enabled,
+/// which moves nothing by itself.
+#[test]
+fn a_disabled_axis_stays_where_it_is() {
+    let (mut t, lens) = connected();
+    let axis = pull(&mut t, 0.0);
+    let shot = t.take.shot_id();
+    t.tab(Tab::Moco);
+    t.press(Key::Home);
+    t.click("Focus · Disable Axis");
+    t.step(vec![]);
+    assert!(t.project().axis(axis).unwrap().disabled);
+    assert!(t.button("Record Current Move").disabled);
+    t.press(Key::R);
+    t.press(Key::ArrowUp);
+    t.step(vec![]);
+    let moco = t.project().shot(shot).unwrap().moco();
+    assert_eq!(moco.key(axis, 1).unwrap().value, 1.0, "keys still change");
+    assert_eq!(focus(&t), Some("50%"));
+    t.tab(Tab::Animation);
+    t.capture();
+    assert_eq!(*lens.captured.lock().unwrap(), ["50%"]);
+
+    t.tab(Tab::Moco);
+    t.press(Key::Home);
+    t.click("Focus · Enable Axis");
+    t.step(vec![]);
+    t.step(vec![]);
+    assert!(!t.project().axis(axis).unwrap().disabled);
+    assert_eq!(focus(&t), Some("50%"), "enabling moves nothing");
+    t.press(Key::R);
+    t.until("the key's focus", |a| {
+        a.cameras.settings().get(Setting::Focus) == Some("0%")
+    });
+    t.ok();
 }
 
 /// A window with a simulated controller connected, if it is built.

@@ -2598,12 +2598,18 @@ fn moco_keys_are_the_shots_and_go_with_their_axes() {
     let mut axis = project.axis(focus).unwrap().clone();
     axis.settle = 2.5;
     axis.name = "Lens".into();
+    axis.disabled = true;
     project.set_axis(axis).unwrap();
     let root = project.root().to_owned();
     drop(project);
     let mut reopened = Project::open(&root).unwrap();
     assert_eq!(reopened.axis(focus).unwrap().settle, 2.5);
     assert_eq!(reopened.axis(focus).unwrap().name, "Lens");
+    // Disabled, it keeps its keys but is sent nowhere (MC30).
+    let lens = reopened.axis(focus).unwrap();
+    let keys = reopened.shot(moved).unwrap().moco();
+    assert!(lens.disabled && !lens.follows(keys));
+    assert_eq!(lens.sent_to(keys, 6), None);
     assert_eq!(
         reopened.shot(moved).unwrap().moco().value(focus, 6),
         Some(45.0)

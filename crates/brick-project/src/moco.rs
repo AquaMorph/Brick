@@ -158,6 +158,10 @@ pub struct Axis {
     /// How long, in seconds, the axis takes to get into position after it
     /// is sent one, before a frame is taken there (MC5).
     pub settle: f32,
+    /// Whether it is left where it is whatever its keys say, in every shot,
+    /// which it keeps (MC30).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     /// The motor, for a motor's axis (MC10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motor: Option<Motor>,
@@ -172,6 +176,7 @@ impl Axis {
             name,
             kind,
             settle: kind.default_settle(),
+            disabled: false,
             motor: (kind == AxisKind::Motor).then(|| Motor::new("", *MOTORS.start())),
         }
     }
@@ -200,6 +205,18 @@ impl Axis {
         } else {
             *range.start()
         }
+    }
+
+    /// Whether `moco` moves the axis: it has keys there and is not disabled
+    /// (MC4, MC30).
+    pub fn follows(&self, moco: &ShotMoco) -> bool {
+        !self.disabled && !moco.keys(self.id).is_empty()
+    }
+
+    /// Where `moco` sends the axis on `frame`, one based, or `None` when it
+    /// is left where it is (MC4, MC30).
+    pub fn sent_to(&self, moco: &ShotMoco, frame: u32) -> Option<f32> {
+        moco.value(self.id, frame).filter(|_| !self.disabled)
     }
 
     /// With its time to settle within those offered, and a motor exactly
