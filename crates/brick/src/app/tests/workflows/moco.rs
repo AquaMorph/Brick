@@ -1,6 +1,7 @@
 //! The camera follows the MOCO tab's keys: on the MOCO tab at its playhead,
 //! and on the Animation tab on each frame captured (MC5, MC8).
 use super::*;
+use brick_camera::CountedFocus;
 use camera::{CameraInfo, Frame};
 use egui::accesskit::Role;
 use std::sync::Mutex;
@@ -16,6 +17,8 @@ struct Lens {
     slow: Duration,
     /// Whether it refuses every change of focus.
     refuses: bool,
+    /// Whether it is a DSLR's, set by counting its steps (C22).
+    counted: bool,
 }
 
 impl camera::Backend for Lens {
@@ -30,6 +33,7 @@ impl camera::Backend for Lens {
         Ok(Box::new(Focusing {
             lens: self.clone(),
             focus: "50%".into(),
+            steps: CountedFocus::new(Duration::from_micros(100)),
         }))
     }
 }
@@ -37,10 +41,14 @@ impl camera::Backend for Lens {
 struct Focusing {
     lens: Lens,
     focus: String,
+    steps: CountedFocus,
 }
 
 impl Camera for Focusing {
     fn controls(&self) -> Vec<Control> {
+        if self.lens.counted {
+            return Vec::new();
+        }
         let choices: Vec<String> = (0..=20).map(|i| format!("{}%", i * 5)).collect();
         vec![Control {
             setting: Setting::Focus,
@@ -50,6 +58,12 @@ impl Camera for Focusing {
     }
 
     fn settings(&self) -> CameraSettings {
+        if self.lens.counted {
+            return CameraSettings {
+                focus: self.steps.label(),
+                ..CameraSettings::default()
+            };
+        }
         settings(&[(Setting::Focus, &self.focus)])
     }
 
@@ -60,8 +74,28 @@ impl Camera for Focusing {
                 return Err(camera::Error::Failed("stuck".into()));
             }
             self.focus = value.to_owned();
+            if self.lens.counted {
+                assert!(self.steps.go_to(value));
+            }
         }
         Ok(())
+    }
+
+    fn drives_focus(&self) -> bool {
+        self.lens.counted
+    }
+
+    fn drive_focus(&mut self, _: camera::FocusDrive) -> camera::Result<()> {
+        self.steps.lose();
+        Ok(())
+    }
+
+    fn focus_pace(&self) -> Option<Duration> {
+        self.lens.counted.then_some(self.steps.pace())
+    }
+
+    fn follow_focus(&mut self) -> camera::Result<bool> {
+        self.steps.follow(|_| Ok(()))
     }
 
     fn set_live_view(&mut self, _: bool) -> camera::Result<()> {
@@ -190,6 +224,49 @@ fn frames_are_captured_once_the_rig_is_in_position() {
         *lens.captured.lock().unwrap(),
         ["0%", "50%", "100%", "100%"]
     );
+}
+
+/// C22, MC8: a DSLR's lens follows the keys by counting its steps, and a
+/// frame waits until it is there. Its position is never the shot's focus.
+#[test]
+fn a_stepped_lens_follows_the_keys() {
+    let (mut t, lens) = opened(Lens {
+        counted: true,
+        ..Lens::default()
+    });
+    assert_eq!(focus(&t), None, "nobody knows where it is");
+    pull(&mut t, 0.0);
+    for _ in 0..3 {
+        t.capture();
+    }
+    assert_eq!(*lens.captured.lock().unwrap(), ["0%", "50%", "100%"]);
+    let shot = t.project().shot(t.take.shot_id()).unwrap();
+    assert_eq!(shot.camera().get(Setting::Focus), None);
+    t.ok();
+}
+
+/// C22, MC23: a lens moved by hand is not where the keys put it, whatever
+/// was known before, and Move Rig Here sends it back.
+#[test]
+fn a_stepped_lens_moved_by_hand_is_sent_back() {
+    let (mut t, _) = opened(Lens {
+        counted: true,
+        ..Lens::default()
+    });
+    pull(&mut t, 0.0);
+    t.tab(Tab::Moco);
+    move_rig_here(&mut t);
+    t.until("rig in position", |a| a.rig.settled());
+    assert_eq!(focus(&t), Some("0%"));
+    let step = camera::FocusDrive::Near(camera::FocusStep::Medium);
+    t.app.cameras.drive_focus(step);
+    t.until("the count lost", |a| {
+        a.cameras.settings().get(Setting::Focus).is_none()
+    });
+    move_rig_here(&mut t);
+    t.until("rig in position", |a| a.rig.settled());
+    assert_eq!(focus(&t), Some("0%"));
+    t.ok();
 }
 
 /// MC1, MC2: the timeline is empty until an axis is added, and the camera

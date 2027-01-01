@@ -36,8 +36,8 @@ use super::Setting;
 use super::canon;
 use super::webcam::{self, Range};
 use super::{
-    Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, FocusDrive, FocusStep,
-    Frame, OFF, ON, Result,
+    Backend, Camera, CameraInfo, CameraSettings, Capture, Control, CountedFocus, Error, FocusDrive,
+    FocusStep, Frame, OFF, ON, Result,
 };
 use brick_camera::exposure::thirds;
 
@@ -236,7 +236,9 @@ fn focus_position(plane: Plane) -> i32 {
 /// `MOST_BLUR` says. Wider apertures blur it more, and smaller less.
 const BLUR_APERTURE: &str = "f/5.6";
 /// How far the lens moves for each of the three step sizes (C13).
-const LENS_STEPS: [i32; 3] = [4, 20, 100];
+const LENS_STEPS: [i32; 3] = [2, 10, 60];
+/// How long each step is given to finish as they are counted (C22).
+const FOCUS_PACE: Duration = camera_time(canon::FOCUS_PACE.as_millis() as u64);
 /// The most a lens stabilizer left on moves the picture each way when the
 /// shutter fires, as a share of the picture's height (C16). More than a real
 /// stabilizer on a tripod, so it shows.
@@ -385,6 +387,8 @@ struct SimulatedCamera {
     live_view: bool,
     /// Where the DSLR lens is focused, from 0 to `LENS_FAR` (C13).
     lens: i32,
+    /// Where the DSLR lens is, in steps counted (C22).
+    steps: CountedFocus,
     /// Whether the DSLR lens's stabilizer is on (C16).
     stabilizer: bool,
     /// How far the stabilizer has moved the picture, across and down, as a
@@ -417,6 +421,7 @@ impl SimulatedCamera {
             noise: NOISE_SEED,
             live_view: false,
             lens: LENS_SHARP,
+            steps: CountedFocus::new(FOCUS_PACE),
             // The lens's stabilizer switch is on.
             stabilizer: body == Body::Dslr,
             drift: (0.0, 0.0),
@@ -430,6 +435,34 @@ impl SimulatedCamera {
             }
         }
         camera
+    }
+
+    /// Why the lens cannot be driven now, if it cannot (C13).
+    fn check_lens(&self) -> Result<()> {
+        if self.body != Body::Dslr {
+            return Err(Error::Failed(t!("camera-focus-unsupported")));
+        }
+        // As on a Canon camera, the lens is only driven in live view.
+        if !self.live_view {
+            return Err(Error::Failed(t!("camera-live-view-off")));
+        }
+        Ok(())
+    }
+
+    fn move_lens(&mut self, drive: FocusDrive) -> Result<()> {
+        self.check_lens()?;
+        let step = |step| match step {
+            FocusStep::Small => LENS_STEPS[0],
+            FocusStep::Medium => LENS_STEPS[1],
+            FocusStep::Large => LENS_STEPS[2],
+        };
+        self.lens = match drive {
+            FocusDrive::Near(s) => self.lens - step(s),
+            FocusDrive::Far(s) => self.lens + step(s),
+            FocusDrive::Auto(x, y) => focus_position(self.scene.focus_at(x, y, self.time())),
+        }
+        .clamp(0, LENS_FAR);
+        Ok(())
     }
 
     fn values(&self, setting: Setting) -> Option<&Values> {
@@ -877,10 +910,23 @@ impl Camera for SimulatedCamera {
         for (setting, values) in &self.settings {
             settings.set(*setting, Some(values.get().to_owned()));
         }
+        if self.body == Body::Dslr {
+            settings.set(Setting::Focus, self.steps.label());
+        }
         settings
     }
 
     fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
+        if setting == Setting::Focus && self.body == Body::Dslr {
+            self.check_lens()?;
+            return self.steps.go_to(value).then_some(()).ok_or_else(|| {
+                Error::Failed(t!(
+                    "camera-simulated-unsupported",
+                    setting = setting.in_sentence(),
+                    value = value
+                ))
+            });
+        }
         let offered = setting != Setting::DriveMode || canon::one_picture(value);
         let webcam = self.body == Body::Webcam;
         self.values_mut(setting)
@@ -993,25 +1039,19 @@ impl Camera for SimulatedCamera {
     }
 
     fn drive_focus(&mut self, drive: FocusDrive) -> Result<()> {
-        if self.body != Body::Dslr {
-            return Err(Error::Failed(t!("camera-focus-unsupported")));
-        }
-        // As on a Canon camera, the lens is only driven in live view.
-        if !self.live_view {
-            return Err(Error::Failed(t!("camera-live-view-off")));
-        }
-        let step = |step| match step {
-            FocusStep::Small => LENS_STEPS[0],
-            FocusStep::Medium => LENS_STEPS[1],
-            FocusStep::Large => LENS_STEPS[2],
-        };
-        self.lens = match drive {
-            FocusDrive::Near(s) => self.lens - step(s),
-            FocusDrive::Far(s) => self.lens + step(s),
-            FocusDrive::Auto(x, y) => focus_position(self.scene.focus_at(x, y, self.time())),
-        }
-        .clamp(0, LENS_FAR);
-        Ok(())
+        self.steps.lose();
+        self.move_lens(drive)
+    }
+
+    fn focus_pace(&self) -> Option<Duration> {
+        (self.body == Body::Dslr).then_some(self.steps.pace())
+    }
+
+    fn follow_focus(&mut self) -> Result<bool> {
+        let mut steps = self.steps;
+        let moving = steps.follow(|drive| self.move_lens(drive));
+        self.steps = steps;
+        moving
     }
 }
 
@@ -1274,6 +1314,25 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(camera.lens, LENS_FAR);
+    }
+
+    /// C22: the DSLR's focus is set to a position by counting steps, which
+    /// gets to the same place whichever way it comes from.
+    #[test]
+    fn dslr_focus_is_set_by_counting_steps() {
+        let mut camera = SimulatedCamera::new(Scene::Tabletop);
+        assert_eq!(camera.settings().focus, None);
+        assert!(camera.set(Setting::Focus, "60%").is_err(), "no live view");
+        camera.set_live_view(true).unwrap();
+        for (focus, lens) in [("60%", 600), ("50%", 500), ("60%", 600), ("0%", 0)] {
+            camera.set(Setting::Focus, focus).unwrap();
+            while camera.follow_focus().unwrap() {}
+            assert_eq!(camera.settings().focus.as_deref(), Some(focus));
+            assert_eq!(camera.lens, lens);
+        }
+        camera.drive_focus(FocusDrive::Auto(0.5, 0.5)).unwrap();
+        assert_eq!(camera.settings().focus, None, "it was moved by hand");
+        assert!(SimulatedCamera::new(Scene::MoonBase).focus_pace().is_none());
     }
 
     /// C16: the stabilizer is turned off when asked, so the picture holds

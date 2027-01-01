@@ -254,7 +254,7 @@ impl MocoTab {
                 AxisKind::Focus => movers.rig.current(axis, movers.cameras).is_some(),
             };
         if !movable {
-            self.out_of_reach(ui, (row, below), clip, axis, moco, movers.rig);
+            self.out_of_reach(ui, (row, below), clip, axis, moco, movers);
             return;
         }
         let width = match (below, axis.kind) {
@@ -323,13 +323,16 @@ impl MocoTab {
         clip: Rect,
         axis: &Axis,
         moco: &ShotMoco,
-        rig: &Rig,
+        movers: Movers<'_>,
     ) {
+        let rig = movers.rig;
         let at = match moco.value(axis.id, self.playhead_frame()) {
             Some(value) => format_value(axis, value, MotorUnit::for_axis(axis, rig).as_ref()),
             None => t!("moco-axis-unkeyed"),
         };
         let why = match axis.kind {
+            // A DSLR's lens that has yet to be sent somewhere (C22).
+            AxisKind::Focus if rig.reachable(axis, movers.cameras) => t!("moco-focus-unknown"),
             AxisKind::Focus => t!("moco-axis-unreachable"),
             AxisKind::Motor => t!("moco-motor-unreachable"),
         };

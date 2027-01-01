@@ -5,7 +5,7 @@
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use brick_camera::Cameras;
+use brick_camera::{Cameras, focus_travel};
 use brick_project::{Axis, AxisKind, ShotMoco};
 
 use crate::protocol::AxisConfig;
@@ -22,8 +22,9 @@ const SEGMENT: f64 = 0.005;
 /// What moves an axis, as far as it says how.
 #[derive(Debug, Clone, PartialEq)]
 enum Drive {
-    /// The camera, and the choices of focus it has, in percent.
-    Focus(Vec<f32>),
+    /// The camera, the choices of focus it has, in percent, and how long
+    /// its lens takes for each step where it counts them (C22).
+    Focus(Vec<f32>, Option<Duration>),
     Motor(Pace),
 }
 
@@ -68,6 +69,7 @@ impl Driven {
                     .iter()
                     .filter_map(|label| choice_focus(label))
                     .collect(),
+                cameras.focus_pace(),
             ),
             AxisKind::Motor => {
                 let motor = axis.motor.as_ref()?;
@@ -89,7 +91,7 @@ impl Driven {
     fn place(&self, value: f32) -> i64 {
         match &self.drive {
             Drive::Motor(_) => self.axis.clamp(value) as i64,
-            Drive::Focus(choices) => choices
+            Drive::Focus(choices, _) => choices
                 .iter()
                 .enumerate()
                 .min_by(|(_, a), (_, b)| (*a - value).abs().total_cmp(&(*b - value).abs()))
@@ -230,9 +232,19 @@ impl Plan {
         let moves = |i: usize| from[i] != to.get(i).copied();
         let settle = |of: &Driven| f64::from(of.axis.settle.max(0.0));
         let mut longest = 0.0_f64;
-        for (_, of) in self.driven.iter().enumerate().filter(|(i, _)| moves(*i)) {
+        for (i, of) in self.driven.iter().enumerate().filter(|(i, _)| moves(*i)) {
             let time = match &of.drive {
-                Drive::Focus(_) => settle(of),
+                Drive::Focus(choices, pace) => {
+                    let percent = |at: i64| {
+                        let at = usize::try_from(at).ok()?;
+                        choices.get(at).copied()
+                    };
+                    let stepped = pace.zip(to.get(i).copied().and_then(percent));
+                    let travel = stepped.map_or(Duration::ZERO, |(pace, to)| {
+                        focus_travel(from[i].and_then(percent), to, pace)
+                    });
+                    travel.as_secs_f64() + settle(of)
+                }
                 Drive::Motor(pace) => {
                     // Its controller's motors arrive together (MC9).
                     let together = || {
@@ -351,6 +363,23 @@ mod tests {
         // Where nothing moves, nothing has to settle.
         close(plan.leg(&from, &[0, 0, 0]), 0.0);
         assert!(plan.leg(&from, &[1000, 0, 500]) > 5.0);
+    }
+
+    /// C22: a lens that is stepped takes as long as its steps, either way,
+    /// and the first time goes to the far end.
+    #[test]
+    fn a_stepped_lens_takes_its_time() {
+        let choices = (0..=100).map(|percent| percent as f32).collect();
+        let axis = Axis {
+            settle: 0.5,
+            ..Axis::new(AxisKind::Focus, "Focus".into())
+        };
+        let drive = Drive::Focus(choices, Some(Duration::from_millis(100)));
+        let plan = plan(vec![Driven { axis, drive }]);
+        close(plan.leg(&[Some(90)], &[90]), 0.0);
+        close(plan.leg(&[Some(90)], &[80]), 1.5);
+        close(plan.leg(&[Some(80)], &[90]), 1.5);
+        assert!(plan.leg(&[None], &[90]) > 1.5);
     }
 
     #[test]

@@ -483,11 +483,13 @@ impl MocoTab {
             let why = match axis.kind {
                 AxisKind::Motor => t!("moco-motor-keys-wait"),
                 AxisKind::Focus if !movers.cameras.is_connected() => t!("moco-no-camera"),
-                AxisKind::Focus if movers.cameras.drives_focus() => t!("moco-focus-relative"),
                 AxisKind::Focus => t!("moco-focus-unsupported"),
             };
             ui.add_space(4.0);
             ui.add(egui::Label::new(dim(why).size(12.0)).wrap());
+        } else if axis.kind == AxisKind::Focus && movers.cameras.focus_pace().is_some() {
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(dim(t!("moco-focus-counted")).size(12.0)).wrap());
         }
     }
 

@@ -51,13 +51,16 @@ pub enum Event {
         settings: CameraSettings,
         /// Whether the lens's focus can be driven (C13).
         focus: bool,
+        /// How long the lens takes for each step, where its focus is set by
+        /// counting them (C22).
+        focus_pace: Option<Duration>,
         /// Whether live view can preview the depth of field (CT17).
         depth_of_field: bool,
     },
     /// Live view could not be started.
     LiveViewFailed(Error),
     /// The lens's focus was moved, or could not be.
-    Focused(Result<()>),
+    Focused(Result<()>, CameraSettings),
     /// The depth of field preview was turned on or off, or could not be
     /// (CT17).
     DepthOfField(Result<()>),
@@ -230,12 +233,17 @@ fn run(
         controls: camera.controls(),
         settings: camera.settings(),
         focus: camera.drives_focus(),
+        focus_pace: camera.focus_pace(),
         depth_of_field: camera.previews_depth_of_field(),
     });
 
     let mut power_line = PowerLine::default();
     let mut live_view = false;
     let mut orientation = Orientation::default();
+    // The focus the lens is on its way to, answered once it is there (C22).
+    let mut focusing: Option<(u64, String)> = None;
+    // Live view is no longer wanted, but the lens only moves while it runs.
+    let mut stop_live_view = false;
     loop {
         // Commands come first so a capture never waits behind live view.
         let command = if live_view {
@@ -251,7 +259,28 @@ fn run(
             }
         };
 
-        let lost = match command {
+        let mut lost = match command {
+            Some(Command::Set(request, Setting::Focus, value)) if camera.focus_pace().is_some() => {
+                // One it was still on its way to is replaced.
+                if let Some((request, value)) = focusing.take() {
+                    send(focus_set(camera.as_ref(), request, value, Ok(())));
+                }
+                match camera.set(Setting::Focus, &value) {
+                    Ok(()) => {
+                        focusing = Some((request, value));
+                        None
+                    }
+                    result => {
+                        let lost = disconnected(&result);
+                        send(focus_set(camera.as_ref(), request, value, result));
+                        lost
+                    }
+                }
+            }
+            Some(Command::LiveView(on)) if live_view && (stop_live_view || focusing.is_some()) => {
+                stop_live_view = !on;
+                None
+            }
             Some(Command::Set(request, setting, value)) => {
                 let result = camera.set(setting, &value);
                 // Only a settings change waits for a webcam's picture to come
@@ -350,7 +379,7 @@ fn run(
                 };
                 let result = camera.drive_focus(drive);
                 let lost = disconnected(&result);
-                send(Event::Focused(result));
+                send(Event::Focused(result, camera.settings()));
                 lost
             }
             Some(Command::Orientation(new)) => {
@@ -390,6 +419,23 @@ fn run(
                 }
             },
         };
+        if lost.is_none()
+            && let Some((request, value)) = focusing.take()
+        {
+            match camera.follow_focus() {
+                Ok(true) => focusing = Some((request, value)),
+                result => {
+                    let result = result.map(|_| ());
+                    lost = disconnected(&result);
+                    send(focus_set(camera.as_ref(), request, value, result));
+                }
+            }
+        }
+        if stop_live_view && focusing.is_none() && lost.is_none() {
+            stop_live_view = false;
+            live_view = false;
+            lost = disconnected(&camera.set_live_view(false));
+        }
         if let Some(error) = lost {
             return send(Event::Lost(error));
         }
@@ -397,6 +443,17 @@ fn run(
     // While it still streams, as some webcams only take changes then.
     let _ = power_line.apply(camera.as_mut(), AntiFlicker::Camera);
     let _ = camera.set_live_view(false);
+}
+
+/// What became of the focus asked for as `request`.
+fn focus_set(camera: &dyn Camera, request: u64, value: String, result: Result<()>) -> Event {
+    Event::Set {
+        request,
+        setting: Setting::Focus,
+        value,
+        result,
+        settings: camera.settings(),
+    }
 }
 
 /// The low resolution preview of a capture as a JPEG: the live view frame
@@ -472,6 +529,7 @@ fn spawn(camera: impl Camera + 'static) -> Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CountedFocus;
 
     /// A camera that unplugs itself after a few live view frames.
     struct Unplugged {
@@ -675,8 +733,112 @@ mod tests {
         worker.send(Command::Focus(FocusDrive::Auto(0.5, 0.5)));
         assert!(matches!(
             next(&worker),
-            Event::Focused(Err(Error::Failed(_)))
+            Event::Focused(Err(Error::Failed(_)), _)
         ));
+    }
+
+    /// A camera whose lens is stepped, and when live view was stopped.
+    struct Stepped {
+        steps: CountedFocus,
+        taken: Arc<Mutex<u32>>,
+        stopped_at: Arc<Mutex<Option<u32>>>,
+    }
+
+    impl Camera for Stepped {
+        plain!(controls capture);
+
+        fn settings(&self) -> CameraSettings {
+            CameraSettings {
+                focus: self.steps.label(),
+                ..CameraSettings::default()
+            }
+        }
+
+        fn set(&mut self, setting: Setting, value: &str) -> Result<()> {
+            let known = setting != Setting::Focus || self.steps.go_to(value);
+            known
+                .then_some(())
+                .ok_or_else(|| Error::Failed("no such focus".into()))
+        }
+
+        fn set_live_view(&mut self, on: bool) -> Result<()> {
+            if !on {
+                let taken = *self.taken.lock().unwrap();
+                self.stopped_at.lock().unwrap().get_or_insert(taken);
+            }
+            Ok(())
+        }
+
+        fn live_view(&mut self) -> Result<Frame> {
+            Ok(Frame {
+                width: 1,
+                height: 1,
+                rgba: vec![0; 4],
+            })
+        }
+
+        fn focus_pace(&self) -> Option<Duration> {
+            Some(self.steps.pace())
+        }
+
+        fn follow_focus(&mut self) -> Result<bool> {
+            self.steps.follow(|_| {
+                *self.taken.lock().unwrap() += 1;
+                Ok(())
+            })
+        }
+    }
+
+    /// C22: a focus set by counting steps is answered once the lens is
+    /// there, with live view and other changes going on meanwhile. One set
+    /// later replaces it, and live view stops only after it.
+    #[test]
+    fn a_stepped_focus_is_answered_once_it_is_there() {
+        let taken = Arc::new(Mutex::new(0));
+        let stopped_at = Arc::new(Mutex::new(None));
+        let worker = spawn(Stepped {
+            steps: CountedFocus::new(Duration::from_millis(5)),
+            taken: Arc::clone(&taken),
+            stopped_at: Arc::clone(&stopped_at),
+        });
+        assert!(matches!(
+            next(&worker),
+            Event::Opened {
+                focus_pace: Some(_),
+                ..
+            }
+        ));
+        worker.send(Command::LiveView(true));
+        worker.send(Command::Set(0, Setting::Focus, "40%".into()));
+        worker.send(Command::Set(1, Setting::Iso, "100".into()));
+        worker.send(Command::Set(2, Setting::Focus, "90%".into()));
+        worker.send(Command::LiveView(false));
+        let answered = || {
+            let Event::Set {
+                request,
+                result: Ok(()),
+                settings,
+                ..
+            } = next(&worker)
+            else {
+                panic!("not set");
+            };
+            (request, settings.focus, *taken.lock().unwrap())
+        };
+        assert_eq!(answered().0, 1, "a change does not wait for the lens");
+        assert_eq!(answered().0, 0, "the focus replaced is answered");
+        // Thirty steps to the far end and ten nearer.
+        assert_eq!(answered(), (2, Some("90%".into()), 40));
+        worker.send(Command::Set(3, Setting::Focus, "no".into()));
+        assert!(matches!(
+            next(&worker),
+            Event::Set {
+                request: 3,
+                result: Err(_),
+                ..
+            }
+        ));
+        assert_eq!(*stopped_at.lock().unwrap(), Some(40));
     }
 
     /// A webcam with an activity light, slow to be let go, which says so.
@@ -933,7 +1095,7 @@ mod orientation_tests {
         assert!(preview[(0, 0)][2] > 192, "{:?}", preview[(0, 0)]);
 
         worker.send(Command::Focus(FocusDrive::Auto(0.25, 0.75)));
-        assert!(matches!(next(&worker), Event::Focused(Ok(()))));
+        assert!(matches!(next(&worker), Event::Focused(Ok(()), _)));
         assert_eq!(*focused.lock().unwrap(), [(0.75, 0.25)]);
 
         // Mounted the right way up again, nothing is turned.

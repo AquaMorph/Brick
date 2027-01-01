@@ -73,6 +73,10 @@ pub struct Cameras {
     settings: CameraSettings,
     /// Whether the open camera's lens focus can be driven (C13).
     drives_focus: bool,
+    /// How long the open camera's lens takes for each step, and the focus
+    /// positions it has, where its focus is set by counting them (C22).
+    focus_pace: Option<Duration>,
+    focus_positions: Vec<String>,
     /// Whether the open camera's live view can preview the depth of field
     /// (CT17).
     previews_depth_of_field: bool,
@@ -141,6 +145,8 @@ impl Cameras {
             controls: Vec::new(),
             settings: CameraSettings::default(),
             drives_focus: false,
+            focus_pace: None,
+            focus_positions: Vec::new(),
             previews_depth_of_field: false,
             depth_of_field: false,
             preferred,
@@ -210,6 +216,28 @@ impl Cameras {
     /// (C13).
     pub fn drives_focus(&self) -> bool {
         self.drives_focus && self.is_connected()
+    }
+
+    /// The open camera's focus positions, where it sets its focus to one: a
+    /// webcam's choices, or those a DSLR's lens is stepped to (C22).
+    pub fn focus_positions(&self) -> Option<&[String]> {
+        if !self.is_connected() {
+            return None;
+        }
+        if self.focus_pace.is_some() {
+            return Some(&self.focus_positions);
+        }
+        self.controls
+            .iter()
+            .find(|control| control.setting == Setting::Focus)
+            .map(|control| control.choices.as_slice())
+            .filter(|choices| !choices.is_empty())
+    }
+
+    /// How long the open camera's lens takes for each step, where its focus
+    /// is set by counting them (C22).
+    pub fn focus_pace(&self) -> Option<Duration> {
+        self.focus_pace.filter(|_| self.is_connected())
     }
 
     /// Whether the open camera's live view can preview the depth of field
@@ -459,11 +487,15 @@ impl Cameras {
                 controls,
                 settings,
                 focus,
+                focus_pace,
                 depth_of_field,
             } => {
                 self.controls = controls;
                 self.settings = settings;
                 self.drives_focus = focus;
+                self.focus_pace = focus_pace;
+                self.focus_positions =
+                    focus_pace.map_or_else(Vec::new, |_| crate::counted::positions());
                 self.previews_depth_of_field = depth_of_field;
                 self.stabilizer_reported = false;
                 if let Connection::Connecting(info) = &self.connection {
@@ -534,7 +566,11 @@ impl Cameras {
                     )));
                 }
             }
-            Event::Focused(result) => {
+            Event::Focused(result, settings) => {
+                // The lens is no longer where it was set (C22).
+                if self.pending_sets.is_empty() {
+                    self.settings.focus = settings.focus;
+                }
                 if let Err(e) = result {
                     events.push(CameraEvent::Error(t!(
                         "camera-focus-failed",

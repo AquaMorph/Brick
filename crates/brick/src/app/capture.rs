@@ -98,7 +98,8 @@ pub(super) const CAPTURE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) const LIGHTS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The longest a capture waits for the MOCO rig to get into position for
-/// its frame, longer than any axis is given to settle (MC5, MC8).
+/// its frame, longer than any axis is given to settle (MC5, MC8), besides
+/// what a DSLR's lens needs for its steps (C22).
 pub(super) const RIG_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// The longest quitting waits for the MOCO rig to be told to stop (MC9).
@@ -312,7 +313,7 @@ impl BrickApp {
             return;
         }
         let rig_settled = self.rig.settled();
-        if !rig_settled && held.since.elapsed() >= RIG_TIMEOUT {
+        if !rig_settled && held.since.elapsed() >= RIG_TIMEOUT + self.rig.focus_travel() {
             self.held_capture = None;
             self.errors
                 .push(t!("error-moco-rig-not-in-position", frame = held.at + 1));
