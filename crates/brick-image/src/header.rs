@@ -275,9 +275,11 @@ pub fn parse(jpeg: &[u8]) -> Option<Header> {
         match marker {
             0xDB => read_quant(body, &mut quant, &mut quant_set)?,
             0xC4 => read_huffman(body, &mut dc, &mut ac)?,
-            0xC0 | 0xC1 => frame = Some(read_frame(body)?),
-            // Progressive, lossless, hierarchical, and arithmetic coded.
-            0xC2 | 0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => return None,
+            0xC0 | 0xC1 if frame.is_none() => frame = Some(read_frame(body)?),
+            // A second frame, whose size may not be the one [`size`] gives,
+            // or a progressive, lossless, hierarchical, or arithmetic coded
+            // one.
+            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => return None,
             0xDD => restart = be16(body, 0)?,
             0xE1 => {
                 if let Some(exif) = body.strip_prefix(b"Exif\0\0") {
