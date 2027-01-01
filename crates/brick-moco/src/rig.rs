@@ -12,8 +12,7 @@ use brick_camera::{Cameras, Setting};
 use brick_project::{Axis, AxisKind, Motor, ShotMoco};
 
 /// The camera's focus choice nearest `focus`, a share of its range in
-/// percent (MC2). Only webcams set their focus to a position, and they name
-/// their choices as percentages (CT1).
+/// percent (MC2). Cameras name their choices as percentages (CT1, C22).
 pub fn focus_choice(choices: &[String], focus: f32) -> Option<&str> {
     choices
         .iter()
@@ -47,15 +46,17 @@ fn percent(label: &str) -> Option<f32> {
 
 /// The camera's focus choices, where it sets its focus to a position (MC2).
 pub fn focus_choices(cameras: &Cameras) -> Option<&[String]> {
-    if !cameras.is_connected() {
-        return None;
-    }
-    cameras
-        .controls()
-        .iter()
-        .find(|control| control.setting == Setting::Focus)
-        .map(|control| control.choices.as_slice())
-        .filter(|choices| !choices.is_empty())
+    cameras.focus_positions()
+}
+
+/// About how long the camera takes to set its focus to `to` percent from
+/// where it is, before the axis settles: none for a webcam, and as long as
+/// its lens's steps take for a DSLR (C22).
+fn focus_travel(cameras: &Cameras, to: f32) -> Duration {
+    let from = cameras.settings().get(Setting::Focus).and_then(percent);
+    cameras.focus_pace().map_or(Duration::ZERO, |pace| {
+        brick_camera::focus_travel(from, to, pace)
+    })
 }
 
 /// Where the rig was last sent one axis.
@@ -70,6 +71,8 @@ struct Target {
     /// Why the camera refused it, which is not sent again until asked
     /// (MC9).
     refused: Option<String>,
+    /// About how long the camera takes to answer (C22).
+    travel: Duration,
     /// How long the axis takes to settle once there.
     settle: Duration,
 }
@@ -455,11 +458,13 @@ impl Rig {
                                     sent: None,
                                     request: None,
                                     refused: None,
+                                    travel: Duration::ZERO,
                                     settle,
                                 },
                             );
                         }
                         _ => {
+                            let travel = focus_travel(cameras, value);
                             let request = cameras.set(Setting::Focus, &label);
                             self.targets.insert(
                                 axis.id,
@@ -468,6 +473,7 @@ impl Rig {
                                     sent: Some(Instant::now()),
                                     request,
                                     refused: None,
+                                    travel,
                                     settle,
                                 },
                             );
@@ -577,6 +583,16 @@ impl Rig {
         !matches!(self.status(), Status::Moving { .. } | Status::Blocked)
     }
 
+    /// About how long the camera takes to get its focus where the rig was
+    /// last sent, which a DSLR's lens may need most of a minute for (C22).
+    pub fn focus_travel(&self) -> Duration {
+        self.targets
+            .values()
+            .map(|target| target.travel)
+            .max()
+            .unwrap_or_default()
+    }
+
     /// Where the rig is: idle, moving for about how long yet, or in
     /// position.
     pub fn status(&self) -> Status {
@@ -590,13 +606,14 @@ impl Rig {
             let since = target.sent.map_or(target.settle, |sent| sent.elapsed());
             // Its time to settle starts once the camera answers (MC5).
             if target.request.is_some() {
+                let whole = target.travel + target.settle;
                 moving = true;
-                left = left.max(target.settle);
-                total = total.max(target.settle);
+                left = left.max(whole.saturating_sub(since).max(target.settle));
+                total = total.max(whole);
             } else if since < target.settle {
                 moving = true;
                 left = left.max(target.settle.saturating_sub(since));
-                total = total.max(target.settle);
+                total = total.max(target.travel + target.settle);
             }
         }
         if self.blocked().is_some() {

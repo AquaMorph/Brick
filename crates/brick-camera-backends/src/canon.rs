@@ -8,7 +8,8 @@
 //! to save no JPEG at all is switched to one when it is opened, since every
 //! capture needs a JPEG to show (P14). Settings that would change the picture
 //! from frame to frame are switched off when it is opened (C12), and the
-//! lens's focus is driven from live view (C13).
+//! lens's focus is driven from live view (C13), and set to a position by
+//! counting its steps (C22).
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,8 +17,8 @@ use std::time::{Duration, Instant};
 use brick_edsdk::{self as edsdk, Property};
 
 use super::{
-    Backend, Camera, CameraInfo, CameraSettings, Capture, Control, Error, FocusDrive, FocusStep,
-    Frame, Result, Setting, kelvin, kelvin_label,
+    Backend, Camera, CameraInfo, CameraSettings, Capture, Control, CountedFocus, Error, FocusDrive,
+    FocusStep, Frame, Result, Setting, kelvin, kelvin_label,
 };
 
 const ID_PREFIX: &str = "canon:";
@@ -38,6 +39,10 @@ pub(super) const KELVIN_STEP: usize = 100;
 pub(super) const STEADY_KELVIN: u32 = 5600;
 /// The AF mode the camera reports while the lens's focus switch is on MF.
 const MANUAL_FOCUS: u32 = 3;
+
+/// How long the lens is given for each step as they are counted (C22). Steps
+/// sent one after another are lost without an error.
+pub(super) const FOCUS_PACE: Duration = Duration::from_millis(350);
 
 pub struct CanonBackend;
 
@@ -112,6 +117,8 @@ struct Dslr {
     stabilizer: Option<bool>,
     /// Whether live view previews the depth of field (CT17).
     depth_of_field: bool,
+    /// Where the lens is, in steps (C22).
+    steps: CountedFocus,
 }
 
 impl Dslr {
@@ -158,6 +165,7 @@ impl Dslr {
             last_frame: Instant::now(),
             stabilizer: None,
             depth_of_field: false,
+            steps: CountedFocus::new(FOCUS_PACE),
         };
 
         // C12: nothing the camera works out for itself changes the picture
@@ -166,6 +174,33 @@ impl Dslr {
             let _ = dslr.set(setting, &value);
         }
         Ok(dslr)
+    }
+
+    /// Why the lens cannot be driven now, if it cannot (C13).
+    fn check_lens(&self) -> Result<()> {
+        if !self.live_view {
+            return Err(Error::Failed(t!("camera-live-view-off")));
+        }
+        // The camera only drives a lens whose focus switch is on AF.
+        if self.camera.get(Property::AfMode) == Ok(MANUAL_FOCUS) {
+            return Err(Error::Failed(t!("canon-lens-manual-focus")));
+        }
+        Ok(())
+    }
+
+    fn move_lens(&self, drive: FocusDrive) -> Result<()> {
+        self.check_lens()?;
+        let step = |step| match step {
+            FocusStep::Small => edsdk::Step::Small,
+            FocusStep::Medium => edsdk::Step::Medium,
+            FocusStep::Large => edsdk::Step::Large,
+        };
+        let result = match drive {
+            FocusDrive::Near(s) => self.camera.drive_lens(edsdk::LensDrive::Near(step(s))),
+            FocusDrive::Far(s) => self.camera.drive_lens(edsdk::LensDrive::Far(step(s))),
+            FocusDrive::Auto(x, y) => self.camera.autofocus((x, y)),
+        };
+        result.map_err(error)
     }
 
     fn quality(&self) -> Result<u32> {
@@ -229,6 +264,7 @@ impl Camera for Dslr {
             };
             settings.set(Setting::WhiteBalance, white);
         }
+        settings.set(Setting::Focus, self.steps.label());
         settings
     }
 
@@ -240,6 +276,14 @@ impl Camera for Dslr {
                 value = value
             ))
         };
+        if setting == Setting::Focus {
+            self.check_lens()?;
+            return self
+                .steps
+                .go_to(value)
+                .then_some(())
+                .ok_or_else(unsupported);
+        }
         if setting == Setting::Resolution {
             let code = finals(&self.qualities)
                 .into_iter()
@@ -378,24 +422,19 @@ impl Camera for Dslr {
     }
 
     fn drive_focus(&mut self, drive: FocusDrive) -> Result<()> {
-        if !self.live_view {
-            return Err(Error::Failed(t!("camera-live-view-off")));
-        }
-        // The camera only drives a lens whose focus switch is on AF.
-        if self.camera.get(Property::AfMode) == Ok(MANUAL_FOCUS) {
-            return Err(Error::Failed(t!("canon-lens-manual-focus")));
-        }
-        let step = |step| match step {
-            FocusStep::Small => edsdk::Step::Small,
-            FocusStep::Medium => edsdk::Step::Medium,
-            FocusStep::Large => edsdk::Step::Large,
-        };
-        let result = match drive {
-            FocusDrive::Near(s) => self.camera.drive_lens(edsdk::LensDrive::Near(step(s))),
-            FocusDrive::Far(s) => self.camera.drive_lens(edsdk::LensDrive::Far(step(s))),
-            FocusDrive::Auto(x, y) => self.camera.autofocus((x, y)),
-        };
-        result.map_err(error)
+        self.steps.lose();
+        self.move_lens(drive)
+    }
+
+    fn focus_pace(&self) -> Option<Duration> {
+        Some(self.steps.pace())
+    }
+
+    fn follow_focus(&mut self) -> Result<bool> {
+        let mut steps = self.steps;
+        let moving = steps.follow(|drive| self.move_lens(drive));
+        self.steps = steps;
+        moving
     }
 }
 

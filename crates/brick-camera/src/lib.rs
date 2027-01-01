@@ -9,13 +9,16 @@
 #[macro_use]
 extern crate brick_i18n;
 
+mod counted;
 pub mod exposure;
 mod manager;
 pub mod raw;
 pub mod worker;
 
 use std::fmt;
+use std::time::Duration;
 
+pub use counted::{CountedFocus, travel as focus_travel};
 pub use manager::{CameraEvent, Cameras, Connection};
 use serde::{Deserialize, Serialize};
 
@@ -747,6 +750,19 @@ pub trait Camera: Send {
     /// Moves the lens's focus while live view runs (C13).
     fn drive_focus(&mut self, _drive: FocusDrive) -> Result<()> {
         Err(Error::Failed(t!("camera-focus-unsupported")))
+    }
+
+    /// How long the lens takes for each step, on a camera that sets
+    /// [`Setting::Focus`] by counting them (C22).
+    fn focus_pace(&self) -> Option<Duration> {
+        None
+    }
+
+    /// Takes the lens a step nearer to the focus last set, when it is time
+    /// for one, and returns whether it is still on its way (C22). Called
+    /// between live view frames, so live view goes on meanwhile.
+    fn follow_focus(&mut self) -> Result<bool> {
+        Ok(false)
     }
 }
 

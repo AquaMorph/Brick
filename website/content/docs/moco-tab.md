@@ -4,7 +4,7 @@ description: Plan and preview moves with motion control (MOCO).
 weight: 7
 ---
 
-Brick moves two kinds of axis: **Focus**, a webcam’s lens, and **Motor**, a stepper motor of a do-it-yourself rig, such as a slider or a pan head, on a controller running the [Brick MOCO firmware](https://github.com/AquaMorph/Brick/tree/main/firmware/brick-moco). Focus needs a webcam with digital focus control. Canon DSLRs can move the lens nearer or farther but don’t report the absolute position needed to repeat a keyed move.
+Brick moves two kinds of axis: **Focus**, the camera’s lens, and **Motor**, a stepper motor of a do-it-yourself rig, such as a slider or a pan head, on a controller running the [Brick MOCO firmware](https://github.com/AquaMorph/Brick/tree/main/firmware/brick-moco). Focus works with Canon DSLRs, by [counting the lens’s steps](#focus-on-a-canon-dslr), and with webcams that have digital focus control.
 
 For a focus pull, set one key with the foreground sharp and a second with the background sharp. The curve between them determines how quickly focus shifts.
 
@@ -19,11 +19,19 @@ For a focus pull, set one key with the foreground sharp and a second with the ba
 
 ## Adding axes
 
-Choose **Add Axis → Focus** to create a timeline lane for the lens. Focus positions run from 0% to 100% of the webcam’s focus range, matching [Cinematography](../cinematography-tab/#camera-settings). The axis is available throughout the project. Keys belong to the shot and apply to all its takes.
+Choose **Add Axis → Focus** to create a timeline lane for the lens. On a webcam, focus positions run from 0% to 100% of its focus range, matching [Cinematography](../cinematography-tab/#camera-settings). The axis is available throughout the project. Keys belong to the shot and apply to all its takes.
 
 For a motor, choose **Add Axis → Motor → Open Controllers** to find and name a controller. If only one named controller is connected, its motors appear directly in the menu. With several controllers, choose the controller first. Then [pose the rig](#posing-the-rig) to set its keys.
 
 Select the axis and click the pencil to rename it or change **settle time**. Allow enough time for the lens to reach each position. **Remove Axis** deletes the axis and its keys across every shot.
+
+### Focus on a Canon DSLR
+
+A Canon DSLR doesn’t report where its lens is, so Brick counts steps from the far end of the focus range. 100% is the far end, and each percent below it is one step nearer. Leave the lens switch on AF.
+
+- **The first move takes a while.** The lens goes to its far end once after the camera connects. From then on each percent takes about a third of a second, nearer or farther.
+- **Start the count over after touching the lens.** Brick can’t tell when you zoom, change lenses, or turn the focus ring. Click any **Lens focus** button on the [Cinematography tab](../cinematography-tab/#lens-focus), then **Move Rig Here**. Do the same if focus looks slightly off after a lot of moving back and forth.
+- **Check the nearest positions.** Lenses differ in how far they travel, so the lowest percentages may all look the same, or may not reach the closest focus.
 
 ## Posing the rig
 

@@ -452,7 +452,15 @@ impl MocoTab {
         self.lane_drag = drag.or(self.lane_drag.take());
         let selected = self.axis == Some(axis.id);
         lane_timeline::paint_header(ui.painter(), row, selected, response.hovered());
-        response.on_hover_text(format!("{}\n{}", axis.name, t!("moco-header-hint")));
+        let mut hint = format!("{}\n{}", axis.name, t!("moco-header-hint"));
+        // A DSLR's lens that has yet to be sent somewhere (C22).
+        if axis.kind == AxisKind::Focus
+            && movers.rig.reachable(axis, movers.cameras)
+            && movers.rig.current(axis, movers.cameras).is_none()
+        {
+            hint = format!("{hint}\n{}", t!("moco-focus-unknown-hint"));
+        }
+        response.on_hover_text(hint);
         // Under the ruler as the lanes scroll.
         let clip = Rect::from_min_max(Pos2::new(row.left(), top), row.max);
         self.lane_controls(ui, row, clip, axis, moco, movers, changes);

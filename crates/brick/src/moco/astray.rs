@@ -74,6 +74,20 @@ pub(super) fn in_place(
     })
 }
 
+/// Whether `axis` is where the keys put it on `frame`. A lens whose steps
+/// are counted is nowhere known until it is first sent somewhere, so it is
+/// not there (C22). `None` where the keys put it nowhere, or a motor does not
+/// say where it is.
+fn placed(axis: &Axis, moco: &ShotMoco, frame: u32, movers: Movers<'_>) -> Option<bool> {
+    match movers.rig.current(axis, movers.cameras) {
+        Some(now) => in_place(axis, moco, frame, now, movers.cameras),
+        None if axis.kind == AxisKind::Focus && movers.cameras.focus_pace().is_some() => {
+            moco.value(axis.id, frame).map(|_| false)
+        }
+        None => None,
+    }
+}
+
 /// How wide `text` is on a button or beside one.
 fn text_width(ui: &egui::Ui, text: &str) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
@@ -110,8 +124,7 @@ impl MocoTab {
         if self.timeline.playing.is_none() && !self.previewing() {
             let frame = self.playhead_frame();
             for axis in axes.iter().filter(|axis| rig.reachable(axis, cameras)) {
-                let now = rig.current(axis, cameras);
-                match now.and_then(|now| in_place(axis, moco, frame, now, cameras)) {
+                match placed(axis, moco, frame, movers) {
                     Some(true) => found.there = true,
                     Some(false) => found.names.push(axis.name.clone()),
                     None => {}
@@ -121,8 +134,7 @@ impl MocoTab {
             let holds = |frame: &u32| {
                 axes.iter()
                     .filter(|axis| rig.reachable(axis, cameras))
-                    .filter_map(|axis| Some((axis, rig.current(axis, cameras)?)))
-                    .all(|(axis, now)| in_place(axis, moco, *frame, now, cameras) != Some(false))
+                    .all(|axis| placed(axis, moco, *frame, movers) != Some(false))
             };
             found.at = rig.frame().filter(holds);
         }
