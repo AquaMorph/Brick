@@ -757,9 +757,9 @@ fn run_speed(steps: i64, config: &AxisConfig) -> i64 {
     ((steps as f64 * DISTANCES_A_SECOND) as i64).clamp(1, config.top_speed())
 }
 
-/// The keys putting every motor of the rig on `frame` where it is now, each
-/// keeping the fade of a key already there, or why they cannot be set
-/// (MC14).
+/// The keys putting every motor of the rig not disabled on `frame` where it
+/// is now, each keeping the fade of a key already there, or why they cannot
+/// be set (MC14).
 pub(super) fn pose(
     axes: &[Axis],
     moco: &ShotMoco,
@@ -774,6 +774,7 @@ pub(super) fn pose(
         return Err(t!("moco-key-all-moving"));
     }
     axes.iter()
+        .filter(|axis| !axis.disabled)
         .filter_map(|axis| Some((axis, Ready::of(axis, rig)?.at as f32)))
         .map(|(axis, value)| {
             if reach::keyable(axis, rig, value) != value {

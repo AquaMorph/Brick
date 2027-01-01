@@ -65,7 +65,7 @@ pub(super) fn in_place(
     now: f32,
     cameras: &Cameras,
 ) -> Option<bool> {
-    let value = axis.clamp(moco.value(axis.id, frame)?);
+    let value = axis.clamp(axis.sent_to(moco, frame)?);
     Some(match axis.kind {
         AxisKind::Motor => value as i64 == now as i64,
         AxisKind::Focus => focus_choices(cameras)

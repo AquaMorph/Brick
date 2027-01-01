@@ -479,7 +479,10 @@ impl MocoTab {
                 }
             });
         });
-        if !reachable {
+        if axis.disabled {
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(dim(t!("moco-axis-disabled-detail")).size(12.0)).wrap());
+        } else if !reachable {
             let why = match axis.kind {
                 AxisKind::Motor => t!("moco-motor-keys-wait"),
                 AxisKind::Focus if !movers.cameras.is_connected() => t!("moco-no-camera"),
@@ -889,7 +892,9 @@ impl Points {
                 .all()
                 .any(|c| c.snapshot().motion != Motion::Idle),
         };
-        for motor in axes.iter().filter_map(|a| a.motor.as_ref()) {
+        // One disabled holds the others up no longer (MC30).
+        let enabled = axes.iter().filter(|axis| !axis.disabled);
+        for motor in enabled.filter_map(|a| a.motor.as_ref()) {
             points
                 .groups
                 .entry(motor.controller.clone())

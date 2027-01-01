@@ -18,8 +18,8 @@ use brick_project::{Axis, AxisKind, ShotMoco};
 /// The widest a frame is kept, in pixels, so a long move fits in memory.
 const KEPT_WIDTH: u32 = 640;
 
-/// Where the keys put the rig on a frame. Axes without keys are not in it,
-/// as they are left where they are (MC4).
+/// Where the keys put the rig on a frame. Axes without keys, or
+/// disabled, are not in it, as they are left where they are (MC4, MC30).
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Pose {
     focus: Option<f32>,
@@ -32,7 +32,7 @@ impl Pose {
     fn at(index: usize, moco: &ShotMoco, axes: &[Axis]) -> Self {
         let mut pose = Self::default();
         for axis in axes {
-            let Some(value) = moco.value(axis.id, frame_of(index)) else {
+            let Some(value) = axis.sent_to(moco, frame_of(index)) else {
                 continue;
             };
             match (axis.kind, &axis.motor) {
