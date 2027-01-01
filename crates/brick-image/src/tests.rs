@@ -309,6 +309,25 @@ fn damaged_jpegs_are_refused_without_panicking() {
     }
 }
 
+/// Found by fuzzing: a small picture was grown to the far larger size an
+/// extra frame header before its own gave.
+#[test]
+fn jpegs_with_two_frame_headers_are_refused() {
+    let jpeg = image_jpeg(24, 20, &picture(24, 20, 29), 90);
+    let at = jpeg.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    let length = usize::from(u16::from_be_bytes([jpeg[at + 2], jpeg[at + 3]]));
+    let mut extra = jpeg[at..at + 2 + length].to_vec();
+    extra[5..9].copy_from_slice(&[0x05, 0x0E, 0x41, 0x1E]);
+    let two = [&jpeg[..at], &extra, &jpeg[at..]].concat();
+    assert_eq!(size(&two), Some((16670, 1294)));
+    assert!(readable(&jpeg));
+    assert!(!is_baseline(&two));
+    assert!(!readable(&two));
+    assert!(decode(&two).is_none());
+    assert!(shrink(&two, 64, 80).is_none());
+    assert_eq!(Sum::new().add_jpeg(&two), None);
+}
+
 #[test]
 fn huffman_tables_with_too_many_codes_are_refused() {
     // Three codes of one bit, where one fits.
