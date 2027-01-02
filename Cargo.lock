@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "brick"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-audio",
  "brick-awake",
@@ -563,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "brick-audio"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-background",
  "brick-i18n",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "brick-avfoundation"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -591,7 +591,7 @@ dependencies = [
 
 [[package]]
 name = "brick-awake"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "objc2-core-foundation",
  "objc2-io-kit",
@@ -601,14 +601,14 @@ dependencies = [
 
 [[package]]
 name = "brick-background"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-i18n",
 ]
 
 [[package]]
 name = "brick-camera"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-background",
  "brick-i18n",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "brick-camera-backends"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-avfoundation",
  "brick-camera",
@@ -635,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "brick-edit"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-camera",
  "brick-i18n",
@@ -645,11 +645,11 @@ dependencies = [
 
 [[package]]
 name = "brick-edsdk"
-version = "2026.11.0"
+version = "2027.1.0"
 
 [[package]]
 name = "brick-export"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-camera",
  "brick-edsdk",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "brick-folder-icon"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-icon",
  "brick-project",
@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "brick-i18n"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -688,11 +688,11 @@ dependencies = [
 
 [[package]]
 name = "brick-icon"
-version = "2026.11.0"
+version = "2027.1.0"
 
 [[package]]
 name = "brick-image"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "gungraun",
  "image",
@@ -701,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "brick-lighting"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-i18n",
  "brick-project",
@@ -714,7 +714,7 @@ dependencies = [
 
 [[package]]
 name = "brick-log"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "dirs",
  "tempfile",
@@ -722,7 +722,7 @@ dependencies = [
 
 [[package]]
 name = "brick-media"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-audio",
  "brick-background",
@@ -736,14 +736,14 @@ dependencies = [
 
 [[package]]
 name = "brick-mediafoundation"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "windows 0.101.0",
 ]
 
 [[package]]
 name = "brick-moco"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-camera",
  "brick-i18n",
@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "brick-pad-link"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-log",
  "dispatch2",
@@ -768,7 +768,7 @@ dependencies = [
 
 [[package]]
 name = "brick-project"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-background",
  "brick-camera",
@@ -780,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "brick-reference"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-audio",
  "brick-avfoundation",
@@ -794,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "brick-script"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-i18n",
  "brick-project",
@@ -807,14 +807,14 @@ dependencies = [
 
 [[package]]
 name = "brick-simulated"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "vello_cpu",
 ]
 
 [[package]]
 name = "brick-track"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-camera",
  "brick-project",
@@ -824,7 +824,7 @@ dependencies = [
 
 [[package]]
 name = "brick-ui"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-i18n",
  "egui",
@@ -834,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "brick-v4l2"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "libc",
 ]
@@ -6285,7 +6285,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-icon",
  "png",

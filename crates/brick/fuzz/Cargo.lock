@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "brick-avfoundation"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "block2",
  "dispatch2",
@@ -52,14 +52,14 @@ dependencies = [
 
 [[package]]
 name = "brick-background"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-i18n",
 ]
 
 [[package]]
 name = "brick-camera"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-background",
  "brick-i18n",
@@ -81,7 +81,7 @@ dependencies = [
 
 [[package]]
 name = "brick-i18n"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "fluent-bundle",
  "sys-locale",
@@ -90,21 +90,21 @@ dependencies = [
 
 [[package]]
 name = "brick-image"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "rayon",
 ]
 
 [[package]]
 name = "brick-mediafoundation"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "windows",
 ]
 
 [[package]]
 name = "brick-project"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-background",
  "brick-camera",
@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "brick-reference"
-version = "2026.11.0"
+version = "2027.1.0"
 dependencies = [
  "brick-avfoundation",
  "brick-i18n",
