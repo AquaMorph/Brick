@@ -46,4 +46,4 @@ Open the Release workflow on GitHub's Actions tab and choose **Run workflow** on
 
 `cargo xtask release` makes the same commit and tag locally without pushing; push them together with `git push --atomic origin HEAD v<version>` and the tag starts the release. A tag pushed by hand still releases as before, as long as it matches the workspace version.
 
-When the default branch is protected, let GitHub Actions push to it, or the workflow cannot commit the version.
+The default branch's ruleset refuses direct pushes (B34), so the workflow pushes the version and its tag with a deploy key that has write access. Its private half is the `RELEASE_DEPLOY_KEY` secret of the `release` environment, which only runs on the default branch can use, and **Deploy keys** must be in the ruleset's bypass list, or the push is refused.

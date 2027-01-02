@@ -4,7 +4,7 @@ name: Release
 # for every platform with the CI workflow, and publishes them as a release.
 # The tag is either pushed, or (B17) made by running this workflow by hand
 # from the default branch: that run sets the next version, commits and tags
-# it, pushes both, and starts this workflow again on the new tag. Every
+# it, and pushes both, which starts this workflow again on the new tag. Every
 # release is so built, and its provenance signed (B27), by a run of the tag
 # itself, never of the commit before the version was set.
 on:
@@ -31,10 +31,10 @@ jobs:
     name: Prepare
     if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      # To start this workflow on the new tag.
-      actions: write
+    # Holds the deploy key, and gives it only to runs on the default branch.
+    environment:
+      name: release
+      deployment: false
     steps:
       # Compared in the shell, since expressions ignore case.
       - name: Release only from the default branch
@@ -48,8 +48,7 @@ jobs:
       # The version tags, to count this month's releases (B8).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # B24: the token is given only to the push below, not left in the
-          # clone for the build to read.
+          # B24: no token is left in the clone for the build to read.
           persist-credentials: false
           fetch-depth: 0
       - run: rustup toolchain install
@@ -60,29 +59,30 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           version=$(cargo xtask release)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # B24: the token is given to the push alone, in a step of its own, so
-      # nothing cargo built or ran can read it.
+      # The default branch's ruleset refuses the workflow's own token and lets
+      # only deploy keys past (B34), so this pushes with one. B24: the key is
+      # given to the push alone, in a step of its own, so nothing cargo built
+      # or ran can read it, and github.com's host key is pinned. Unlike a tag
+      # pushed with the workflow's token, this one starts its own release run.
       - name: Push the version and its tag
         env:
           BRANCH: ${{ github.ref_name }}
           VERSION: ${{ steps.next.outputs.version }}
-          TOKEN: ${{ github.token }}
+          DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
         run: |
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
-          echo "::add-mask::$auth"
-          GIT_CONFIG_COUNT=1 \
-            GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
-            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
-            git -c core.hooksPath=/dev/null push --atomic origin "HEAD:refs/heads/$BRANCH" "v$VERSION"
-      # A tag pushed with the workflow's token starts no run of its own, but
-      # one started on it by hand does.
-      - name: Release the tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.next.outputs.version }}
-        run: |
-          gh workflow run release.yml --ref "v$VERSION"
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::the release environment has no RELEASE_DEPLOY_KEY secret"
+            exit 1
+          fi
+          hosts="$RUNNER_TEMP/known_hosts"
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$hosts"
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k > /dev/null' EXIT
+          printf '%s\n' "$DEPLOY_KEY" | ssh-add -
+          unset DEPLOY_KEY
+          GIT_SSH_COMMAND="ssh -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes" \
+            git -c core.hooksPath=/dev/null push --atomic \
+            "git@github.com:$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH" "refs/tags/v$VERSION"
           echo "::notice::releasing v$VERSION in a run of its own on the tag"
 
   version:
